@@ -951,6 +951,10 @@ export default {
     submit_failed: "KYC submission failed. Check your connection and try again.",
   },
   dkyc: {
+    disabled_title: "Your driver account is turned off",
+    disabled_body: "MOTA has turned off this driver account, so verification can't continue here. Call or message MOTA and we'll check it with you.",
+    disabled_call: "Call MOTA · {{phone}}",
+    disabled_whatsapp: "WhatsApp MOTA (messages only)",
     load_failed: "Could not load your verification. Check your connection.",
     save_failed: "Could not save. Check your connection and try again.",
     missing: "Still needed: {{fields}}",
