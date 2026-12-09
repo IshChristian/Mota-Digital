@@ -139,10 +139,11 @@ export function DriverKycWizard() {
     setBusy(true);
     try {
       const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v && String(v).trim()));
-      await kycApi.submitMine(body);
+      const res = await kycApi.submitMine(body);
       setStatus("submitted");
       const account = await refreshAccount().catch(() => null);
-      Alert.alert(t("kyc.sent_title"), t("dkyc.sent_body"));
+      // First-time verification is approved at once; a corrected one waits for MOTA staff.
+      Alert.alert(t("kyc.sent_title"), res.data?.approved ? t("dkyc.sent_body") : t("kyc.sent_body"));
       if (account) router.replace(accountContinuation(account) as any);
     } catch (e: any) {
       setMessage(e?.response?.data?.message || t("kyc.submit_failed"));
@@ -220,7 +221,7 @@ export function DriverKycWizard() {
           {Array.from({ length: STEP_COUNT }, (_, i) => <View key={i} style={[s.bar, { backgroundColor: i <= step ? colors.primary : colors.border }]} />)}
         </View>
 
-        {status === "submitted" ? <Text style={s.notice}>{t("dkyc.in_review")}</Text> : null}
+        {status === "submitted" ? <Text style={s.notice}>{user?.kycLevel === "full" ? t("dkyc.in_review") : t("kyc.sent_body")}</Text> : null}
         {remarks && ["correction", "rejected"].includes(status) ? <Text style={[s.notice, { borderColor: colors.error }]}>{t("kyc.review_note", { note: remarks })}</Text> : null}
 
         <Text style={s.title}>{t(titles[step])}</Text>
