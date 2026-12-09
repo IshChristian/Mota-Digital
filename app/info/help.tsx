@@ -18,6 +18,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { Alert } from "@/components/GlobalAlert";
 import { supportApi, uploadsApi, getApiErrorMessage } from "@/services/api";
 import { chooseUploadFile } from "@/services/uploadSource";
+import { SUPPORT_CALL_PHONE, SUPPORT_EMAIL, SUPPORT_WHATSAPP_URL, localPhone } from "@/constants/contact";
 const categories = [
   ["account_kyc", "Account & verification"],
   ["upload", "File upload"],
@@ -144,22 +145,26 @@ export default function Help() {
           For immediate danger, contact local emergency services. Support
           tickets are not monitored emergency calls.
         </Text>
-        {!!process.env.EXPO_PUBLIC_SUPPORT_PHONE &&
-          button(
-            "Call MOTA support",
+        {button(
+            `Call MOTA support · ${localPhone(SUPPORT_CALL_PHONE)}`,
             () =>
-              void callNumber(String(process.env.EXPO_PUBLIC_SUPPORT_PHONE)).catch(() =>
+              void callNumber(SUPPORT_CALL_PHONE).catch(() =>
                 Alert.alert(
                   "Cannot make a call",
                   "Try contacting support by email.",
                 ),
               ),
           )}
+        {button("WhatsApp MOTA (messages only) · 0791 364 641", () =>
+          void Linking.openURL(SUPPORT_WHATSAPP_URL).catch(() =>
+            Alert.alert("Cannot open WhatsApp", "Call or email support instead."),
+          ),
+        )}
         {button(
           "Email support",
           () =>
             void Linking.openURL(
-              `mailto:${process.env.EXPO_PUBLIC_SUPPORT_EMAIL || "support@mota.rw"}?subject=MOTA%20Support`,
+              `mailto:${SUPPORT_EMAIL}?subject=MOTA%20Support`,
             ).catch(() =>
               Alert.alert(
                 "Cannot open email",

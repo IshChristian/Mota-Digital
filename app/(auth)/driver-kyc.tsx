@@ -1,5 +1,5 @@
-import { RoleKycScreen } from "@/components/RoleKycScreen";
+import { DriverKycWizard } from "@/components/driver/DriverKycWizard";
 
 export default function DriverOnboardingKyc() {
-  return <RoleKycScreen kind="driver" />;
+  return <DriverKycWizard />;
 }

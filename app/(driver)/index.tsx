@@ -1,4 +1,5 @@
 import { SlideButton } from "@/components/driver/SlideButton";
+import { CompleteProfileCard } from "@/components/driver/CompleteProfileCard";
 import { NotificationBell } from "@/components/NotificationBell";
 import { GetAppCard } from "@/components/web/GetAppCard";
 import { useRealtimeEvent } from "@/hooks/useRealtime";
@@ -209,6 +210,8 @@ export default function DashboardScreen() {
           <NotificationBell />
         </View>
       </View>
+
+      <CompleteProfileCard />
 
       {/* Availability Toggle */}
       <View style={s.availabilityCard}>

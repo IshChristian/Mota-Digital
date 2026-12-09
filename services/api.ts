@@ -1,6 +1,7 @@
 import { uploadFile } from "./fileUpload";
 import axios from "axios";
 import { getStoredToken, removeStoredToken } from "./secureStorage";
+import { friendlyMessage, NETWORK_MESSAGE } from "@/utils/friendlyError";
 
 export const API_BASE_URL =
   (process.env.EXPO_PUBLIC_API_BASE_URL ||
@@ -21,13 +22,9 @@ export const isNetworkError = (error: unknown) =>
   axios.isAxiosError(error) && !error.response;
 
 export const getApiErrorMessage = (error: unknown) => {
-  if (isNetworkError(error)) {
-    return `Cannot reach MOTA services at ${API_BASE_URL}. Check internet access and retry.`;
-  }
-  if (axios.isAxiosError(error)) {
-    return error.response?.data?.message || error.message || "Request failed.";
-  }
-  return error instanceof Error ? error.message : "Request failed.";
+  if (isNetworkError(error)) return NETWORK_MESSAGE;
+  if (axios.isAxiosError(error)) return friendlyMessage(error.response?.status, error.response?.data?.message || error.message);
+  return friendlyMessage(undefined, error instanceof Error ? error.message : "");
 };
 
 export const createIdempotencyKey = (operation: string) =>
@@ -57,6 +54,17 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && config?.headers?.Authorization) {
       await removeStoredToken();
       sessionExpiredListeners.forEach((listener) => listener());
+    }
+    // Every screen reads error.response.data.message or error.message: make both plain words,
+    // so nobody sees "Route PATCH /api/... not found", status codes or database errors.
+    if (error.response) {
+      const data = error.response.data;
+      const friendly = friendlyMessage(error.response.status, data && typeof data === "object" ? data.message : undefined);
+      if (data && typeof data === "object") data.message = friendly;
+      else error.response.data = { message: friendly };
+      error.message = friendly;
+    } else if (axios.isAxiosError(error)) {
+      error.message = NETWORK_MESSAGE;
     }
     return Promise.reject(error);
   },
@@ -501,6 +509,10 @@ export type KycStatus =
 export const kycApi = {
   getMine: () => api.get("/kyc/me"),
   submitMine: (data: Record<string, string>) => api.put("/kyc/me", data),
+  /** Driver: save what is filled in so far (verification continues later from here). */
+  saveDraft: (data: Record<string, string>) => api.patch("/kyc/me/draft", data),
+  /** Driver: add optional documents (inspection, vocational card, a private driver's permit). */
+  updateExtras: (data: Record<string, string>) => api.patch("/kyc/me/extra", data),
 };
 
 export const driverFinanceApi = {

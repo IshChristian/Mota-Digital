@@ -36,6 +36,9 @@ const driverDocuments = [
   ["technicalInspectionDocument", "kyc.doc_technicalInspectionDocument"],
 ] as const;
 const optionalDriverDocuments = [["vocationalCardDocument", "kyc.doc_vocationalCardDocument"]] as const;
+// Technical inspection is added later by everyone; private car owners don't need a transport permit.
+const requiredDriverDocuments = (form: Record<string, string>) => driverDocuments.filter(([key]) =>
+  key !== "technicalInspectionDocument" && (key !== "transportPermitDocument" || form.driverCategory !== "private"));
 // Each required document's expiry field (renewal opens 30 days before expiry).
 const EXPIRY_OF: Record<string, string> = {
   drivingLicenseDocument: "drivingLicenseExpiresAt",
@@ -128,7 +131,7 @@ export function RoleKycScreen({ kind }: { kind: Kind }) {
     }
   };
   const submit = async () => {
-    const docs = [...commonDocuments, ...(kind === "driver" ? driverDocuments : [])];
+    const docs = [...commonDocuments, ...(kind === "driver" ? requiredDriverDocuments(form) : [])];
     const missing = docs.find(([key]) => !form[key]);
     if (!form.nationalIdNumber?.trim() || missing) {
       const fields = [!form.nationalIdNumber?.trim() && t("kyc.nid"), missing && t(missing[1])].filter(Boolean).join(", ");
@@ -137,7 +140,7 @@ export function RoleKycScreen({ kind }: { kind: Kind }) {
       return;
     }
     if (kind === "driver") {
-      const stale = docs.find(([key]) => EXPIRY_OF[key] && (!form[EXPIRY_OF[key] || "vocationalCardExpiresAt"] || new Date(form[EXPIRY_OF[key] || "vocationalCardExpiresAt"].slice(0, 10) + "T23:59:59") < new Date()));
+      const stale = docs.find(([key]) => EXPIRY_OF[key] && (key !== "vehicleRegistrationDocument" || form.vehicleRegistrationExpiresAt) && (!form[EXPIRY_OF[key] || "vocationalCardExpiresAt"] || new Date(form[EXPIRY_OF[key] || "vocationalCardExpiresAt"].slice(0, 10) + "T23:59:59") < new Date()));
       if (stale) {
         setMessage(t("kyc.stale_body", { document: t(stale[1]) }));
         Alert.alert(t("kyc.new_expiry_title"), t("kyc.stale_body", { document: t(stale[1]) }));
@@ -168,14 +171,17 @@ export function RoleKycScreen({ kind }: { kind: Kind }) {
   };
   const docs = [
     ...commonDocuments,
-    ...(kind === "driver" ? driverDocuments : []),
+    ...(kind === "driver" ? requiredDriverDocuments(form) : []),
   ];
+  const optionalDocs = [...driverDocuments.filter(([key]) => !docs.some(([d]) => d === key)), ...optionalDriverDocuments];
   // Expiry worked out from the document dates themselves, so the screen unlocks even if the
   // server doesn't report renewal (older backend). The vocational card counts when provided.
   const localRenewal = (() => {
     if (kind !== "driver" || status !== "approved") return null;
     const now = Date.now(), soon = now + 30 * 86400000;
-    const fields: Array<[string, string]> = [...Object.entries(EXPIRY_OF), ...(loaded.vocationalCardDocument ? [["vocationalCardDocument", "vocationalCardExpiresAt"] as [string, string]] : [])];
+    // Licence, insurance and a taxi/moto permit always count; other documents once they have a date.
+    const always = ["drivingLicenseExpiresAt", "insuranceExpiresAt", ...(loaded.driverCategory === "private" ? [] : ["transportPermitExpiresAt"])];
+    const fields: Array<[string, string]> = [...Object.entries(EXPIRY_OF), ["vocationalCardDocument", "vocationalCardExpiresAt"] as [string, string]].filter(([, expiry]) => always.includes(expiry) || loaded[expiry]);
     const expired: Renewal["expired"] = [], expiringSoon: Renewal["expiringSoon"] = [];
     for (const [documentField, expiryField] of fields) {
       const at = loaded[expiryField] ? new Date(loaded[expiryField]).getTime() : NaN;
@@ -338,7 +344,7 @@ export function RoleKycScreen({ kind }: { kind: Kind }) {
       {docs.map(documentCard)}
       {kind === "driver" ? <>
         <Text style={s.section}>{t("kyc.optional_doc")}</Text>
-        {optionalDriverDocuments.map(documentCard)}
+        {optionalDocs.map(documentCard)}
       </> : null}
       <TouchableOpacity
         style={[s.submit, locked && { opacity: 0.5 }]}

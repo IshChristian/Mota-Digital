@@ -1,3 +1,4 @@
+import { SUPPORT_CALL_PHONE } from "@/constants/contact";
 // MOTA HomeMove — house moving with partner trucks.
 import type { ImageSourcePropType } from "react-native";
 
@@ -52,8 +53,8 @@ export const ITEM_ICONS: Record<string, string> = {
 export const PROGRESS: MoveStatus[] = ["requested", "quoted", "accepted", "confirmed", "in_progress", "completed"];
 export const ACTIVE_STATUSES: MoveStatus[] = ["requested", "visit_scheduled", "visited", "quoted", "accepted", "confirmed", "in_progress"];
 
-/** The team's line for moving questions (same number as MOTA support). */
-export const MOVING_SUPPORT_PHONE = process.env.EXPO_PUBLIC_MOVING_PHONE || process.env.EXPO_PUBLIC_SUPPORT_PHONE || "+250791364641";
+/** The team's line for moving calls (0733 700 075, same as MOTA support; 0791 364 641 is WhatsApp only). */
+export const MOVING_SUPPORT_PHONE = process.env.EXPO_PUBLIC_MOVING_PHONE || SUPPORT_CALL_PHONE;
 
 export const money = (n?: number | null) => `${Math.round(Number(n) || 0).toLocaleString("en-US")} RWF`;
 export const range = (min?: number, max?: number) => (min && max ? `${Math.round(min / 1000)}k – ${Math.round(max / 1000)}k RWF` : "—");
