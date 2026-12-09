@@ -913,6 +913,18 @@ export default {
     submit_failed_title: "Échec de l'envoi",
     submit_failed: "Échec de l'envoi. Vérifiez votre connexion et réessayez.",
   },
+  release: {
+    title: "Mettre à jour MOTA",
+    body: "MOTA {{version}} est disponible. Mettez à jour pour profiter des nouveautés et corrections.",
+    later: "Plus tard",
+    update: "Mettre à jour",
+    forced_title: "Veuillez mettre à jour MOTA",
+    forced_body: "Cette version de MOTA n'est plus prise en charge. Mettez l'application à jour pour continuer avec MOTA.",
+    versions: "Votre version {{installed}} · Nouvelle version {{latest}}",
+    open_play_store: "Mettre à jour sur Google Play",
+    open_app_store: "Mettre à jour sur l'App Store",
+    no_link: "Ouvrez votre boutique d'applications et mettez MOTA à jour.",
+  },
   dkyc: {
     send_offline: "Pas de connexion pour le moment. Vos réponses restent sur ce téléphone ; touchez Envoyer une fois connecté.",
     kept_on_phone: "Vos réponses restent sur ce téléphone ; vous pouvez réessayer.",

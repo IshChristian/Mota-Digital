@@ -913,6 +913,18 @@ export default {
     submit_failed_title: "Kohereza byanze",
     submit_failed: "Kohereza byanze. Reba interineti wongere ugerageze.",
   },
+  release: {
+    title: "Vugurura MOTA",
+    body: "MOTA {{version}} irahari. Vugurura ubu ubone ibishya n'ibyakosowe.",
+    later: "Nyuma",
+    update: "Vugurura ubu",
+    forced_title: "Vugurura MOTA",
+    forced_body: "Iyi verisiyo ya MOTA ntigikora. Vugurura porogaramu kugira ngo ukomeze gukoresha MOTA.",
+    versions: "Verisiyo yawe {{installed}} · Verisiyo nshya {{latest}}",
+    open_play_store: "Vugurura kuri Google Play",
+    open_app_store: "Vugurura kuri App Store",
+    no_link: "Fungura iduka rya porogaramu maze uvugurure MOTA.",
+  },
   dkyc: {
     send_offline: "Nta interineti ihari ubu. Ibisubizo byawe bibitswe kuri iyi telefone; ongera ukande Ohereza nubona interineti.",
     kept_on_phone: "Ibisubizo byawe bibitswe kuri iyi telefone; ushobora kongera kugerageza.",

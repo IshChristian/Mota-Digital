@@ -608,7 +608,7 @@ export const platformApi = {
 };
 
 export const releaseApi = {
-  getLatest: () => api.get<{ version: string | null; downloaderUrl: string | null; websiteUrl: string | null }>("/platform/mobile-release"),
+  getLatest: () => api.get<import("@/components/releaseVersion").Release>("/platform/mobile-release"),
 };
 
 
