@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Switch, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Linking, Switch, Text, TouchableOpacity, View } from "react-native";
+import { HOMEMOVE_MEETING_URL } from "@/constants/contact";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -198,6 +199,16 @@ export default function NewMoveScreen() {
                 <Text style={s.subtitle}>{t("move.visit_body")}</Text>
               </View>
               <Feather name={wantsVisit ? "check-circle" : "circle"} size={22} color={wantsVisit ? colors.primary : colors.textTertiary} />
+            </TouchableOpacity>
+            {/* Same as the website: a free-to-book 30-minute video call instead of a visit. */}
+            <TouchableOpacity accessibilityRole="link" onPress={() => void Linking.openURL(HOMEMOVE_MEETING_URL)}
+              style={[s.card, s.row, { alignItems: "flex-start" }]}>
+              <View style={[s.iconBubble, { backgroundColor: `${colors.primary}22` }]}><Feather name="video" size={16} color={colors.primary} /></View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[s.body, { fontFamily: "Inter_700Bold" }]}>{t("move.meeting_title")}</Text>
+                <Text style={s.subtitle}>{t("move.meeting_body")}</Text>
+              </View>
+              <Feather name="external-link" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </>
         ) : null}

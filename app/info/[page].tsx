@@ -2,8 +2,7 @@ import { safeBack } from "@/utils/navigation";
 import React, { useMemo, useState } from "react";
 import { callNumber } from "@/utils/share";
 
-const SUPPORT_PHONE = process.env.EXPO_PUBLIC_SUPPORT_PHONE || "+250791364641";
-const SUPPORT_EMAIL = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || "tiangroupinnovation@gmail.com";
+import { SUPPORT_CALL_PHONE, SUPPORT_EMAIL, SUPPORT_WHATSAPP, SUPPORT_WHATSAPP_URL, localPhone } from "@/constants/contact";
 import {
   ActivityIndicator,
   Alert,
@@ -152,7 +151,7 @@ export default function InformationScreen() {
                 borderColor: colors.border,
               },
             ]}
-            onPress={() => void callNumber(SUPPORT_PHONE)}
+            onPress={() => void callNumber(SUPPORT_CALL_PHONE)}
           >
             <Feather name="phone" size={22} color={colors.primary} />
             <View>
@@ -160,7 +159,27 @@ export default function InformationScreen() {
                 Call support
               </Text>
               <Text style={{ color: colors.textSecondary }}>
-                {SUPPORT_PHONE}
+                {localPhone(SUPPORT_CALL_PHONE)}
+              </Text>
+            </View>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.backgroundCard,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => void Linking.openURL(SUPPORT_WHATSAPP_URL)}
+          >
+            <Feather name="message-circle" size={22} color="#25D366" />
+            <View>
+              <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+                WhatsApp (messages only)
+              </Text>
+              <Text style={{ color: colors.textSecondary }}>
+                {localPhone(SUPPORT_WHATSAPP)}
               </Text>
             </View>
           </TouchableOpacity>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
-import { ActivityIndicator, Image, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
 import { useT } from "@/context/I18nContext";
@@ -32,6 +33,8 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<SavedPlace[]>([]);
   const [recent, setRecent] = useState<Place[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const insets = useSafeAreaInsets();
   const seq = useRef(0);
 
   useEffect(() => {
@@ -60,9 +63,12 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
     seq.current++;
     setQuery("");
     setResults([]);
+    setSearchOpen(false);
     if (editing === "pickup") { onPickup(place); setEditing("destination"); }
     else onDestination(place);
   };
+  const openSearch = (mode: "destination" | "pickup") => { setEditing(mode); setQuery(""); setResults([]); setError(""); setSearchOpen(true); };
+  const closeSearch = () => { seq.current++; setSearchOpen(false); setQuery(""); setResults([]); setEditing("destination"); };
 
   const router = useRouter();
   const shortcut = (label: string) => saved.find((p) => p.label.toLowerCase() === label.toLowerCase());
@@ -80,47 +86,23 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
 
       <Text style={s.title}>{t("trip.where_to")}</Text>
 
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.change_pickup")} onPress={() => setEditing(editing === "pickup" ? "destination" : "pickup")} style={[s.card, s.row]}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.change_pickup")} onPress={() => openSearch("pickup")} style={[s.card, s.row]}>
         <View style={[s.iconBubble, { backgroundColor: `${colors.success}22` }]}><Feather name="circle" size={14} color={colors.success} /></View>
         <View style={{ flex: 1 }}>
           <Text style={s.subtitle}>{t("trip.from")}</Text>
           <Text style={s.body} numberOfLines={1}>{pickupIsGps ? `${t("trip.current_location")} · ${pickup.name}` : pickup.name}</Text>
         </View>
-        <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>{editing === "pickup" ? t("trip.cancel") : t("trip.change_pickup")}</Text>
+        <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>{t("trip.change_pickup")}</Text>
       </TouchableOpacity>
-      {editing === "pickup" && !pickupIsGps ? (
-        <TouchableOpacity onPress={() => { onPickup(null); setEditing("destination"); }} style={s.row}><Feather name="crosshair" size={16} color={colors.primary} /><Text style={{ color: colors.primary }}>{t("trip.current_location")}</Text></TouchableOpacity>
-      ) : null}
 
-      <View style={s.inputBox}>
+      {/* Tapping opens the full-screen search: the field sits at the top, so the keyboard never covers it. */}
+      <TouchableOpacity accessibilityRole="search" accessibilityLabel={t("trip.search_destination")} onPress={() => openSearch("destination")} style={[s.inputBox, { minHeight: 50 }]}>
         <Feather name="search" size={18} color={colors.primary} />
-        <TextInput
-          style={s.input}
-          value={query}
-          onChangeText={setQuery}
-          placeholder={t(editing === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
-          placeholderTextColor={colors.textTertiary}
-          returnKeyType="search"
-          accessibilityLabel={t(editing === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
-        />
-        {busy ? <ActivityIndicator size="small" color={colors.primary} /> : query ? (
-          <TouchableOpacity accessibilityLabel="Clear search" onPress={() => setQuery("")}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
-        ) : null}
-      </View>
+        <Text style={[s.body, { flex: 1, color: colors.textTertiary }]} numberOfLines={1}>{t("trip.search_destination")}</Text>
+      </TouchableOpacity>
       <Text style={s.subtitle}>{t("trip.tap_map_hint")}</Text>
-      {error ? <Text style={s.error}>{error}</Text> : null}
 
-      {results.map((place, i) => (
-        <TouchableOpacity key={`${place.latitude},${place.longitude},${i}`} style={s.listItem} onPress={() => choose(place)} accessibilityRole="button">
-          <View style={s.iconBubble}><Feather name="map-pin" size={16} color={colors.primary} /></View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.body} numberOfLines={1}>{place.name}</Text>
-            {place.address ? <Text style={s.subtitle} numberOfLines={1}>{place.address}</Text> : null}
-          </View>
-        </TouchableOpacity>
-      ))}
-
-      {!query && editing === "destination" ? (
+      {editing === "destination" ? (
         <>
           <View style={[s.row, { flexWrap: "wrap" }]}>
             {(["Home", "Work"] as const).map((label) => {
@@ -156,6 +138,64 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
           <Feather name="chevron-right" size={20} color={colors.textSecondary} />
         </TouchableOpacity>
       ) : null}
+
+      <Modal visible={searchOpen} animationType="slide" onRequestClose={closeSearch} statusBarTranslucent>
+        <View style={{ flex: 1, backgroundColor: colors.backgroundCard, paddingTop: insets.top + 8 }}>
+          <View style={{ width: "100%", maxWidth: 640, alignSelf: "center", paddingHorizontal: 16, gap: 10 }}>
+            <View style={[s.row, { gap: 8 }]}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.cancel")} onPress={closeSearch} style={{ padding: 6 }}>
+                <Feather name="arrow-left" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <Text style={[s.title, { flex: 1 }]}>{t(editing === "pickup" ? "trip.search_pickup" : "trip.where_to")}</Text>
+            </View>
+            <View style={[s.row, { gap: 10, paddingHorizontal: 4 }]}>
+              <Feather name="circle" size={12} color={colors.success} />
+              <Text style={[s.subtitle, { flex: 1 }]} numberOfLines={1}>{t("trip.from")}: {pickupIsGps ? t("trip.current_location") : pickup.name}</Text>
+            </View>
+            <View style={s.inputBox}>
+              <Feather name="search" size={18} color={colors.primary} />
+              <TextInput
+                style={s.input}
+                value={query}
+                onChangeText={setQuery}
+                autoFocus
+                placeholder={t(editing === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
+                placeholderTextColor={colors.textTertiary}
+                returnKeyType="search"
+                accessibilityLabel={t(editing === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
+              />
+              {busy ? <ActivityIndicator size="small" color={colors.primary} /> : query ? (
+                <TouchableOpacity accessibilityLabel="Clear search" onPress={() => setQuery("")}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+          {/* Results start right under the field and scroll above the keyboard. */}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }} contentContainerStyle={{ width: "100%", maxWidth: 640, alignSelf: "center", paddingHorizontal: 16, paddingTop: 6, paddingBottom: insets.bottom + 24 }}>
+            {editing === "pickup" && !pickupIsGps ? (
+              <TouchableOpacity accessibilityRole="button" onPress={() => { onPickup(null); closeSearch(); }} style={s.listItem}>
+                <View style={s.iconBubble}><Feather name="crosshair" size={16} color={colors.primary} /></View>
+                <Text style={[s.body, { flex: 1, color: colors.primary }]}>{t("trip.current_location")}</Text>
+              </TouchableOpacity>
+            ) : null}
+            {error ? <Text style={[s.error, { marginVertical: 8 }]}>{error}</Text> : null}
+            {results.map((place, i) => (
+              <TouchableOpacity key={`${place.latitude},${place.longitude},${i}`} style={s.listItem} onPress={() => choose(place)} accessibilityRole="button">
+                <View style={s.iconBubble}><Feather name="map-pin" size={16} color={colors.primary} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.body} numberOfLines={1}>{place.name}</Text>
+                  {place.address ? <Text style={s.subtitle} numberOfLines={1}>{place.address}</Text> : null}
+                </View>
+              </TouchableOpacity>
+            ))}
+            {!query.trim() ? [...saved, ...recent].map((place, i) => (
+              <TouchableOpacity key={`quick-${i}`} style={s.listItem} onPress={() => choose(place)} accessibilityRole="button">
+                <View style={s.iconBubble}><Feather name={"label" in place ? "star" : "clock"} size={16} color={colors.primary} /></View>
+                <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>{"label" in place ? `${(place as SavedPlace).label} · ${place.name}` : place.name}</Text>
+              </TouchableOpacity>
+            )) : null}
+          </ScrollView>
+        </View>
+      </Modal>
     </View>
   );
 }

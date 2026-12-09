@@ -501,6 +501,10 @@ export type KycStatus =
 export const kycApi = {
   getMine: () => api.get("/kyc/me"),
   submitMine: (data: Record<string, string>) => api.put("/kyc/me", data),
+  /** Driver: save what is filled in so far (verification continues later from here). */
+  saveDraft: (data: Record<string, string>) => api.patch("/kyc/me/draft", data),
+  /** Driver: add optional documents (inspection, vocational card, a private driver's permit). */
+  updateExtras: (data: Record<string, string>) => api.patch("/kyc/me/extra", data),
 };
 
 export const driverFinanceApi = {

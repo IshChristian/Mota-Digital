@@ -173,6 +173,10 @@ function ThemedStack() {
         name="driver-profile/documents"
         options={{ title: "Documents & Permits" }}
       />
+      <Stack.Screen
+        name="driver-profile/more-documents"
+        options={{ title: "Add documents" }}
+      />
       <Stack.Screen name="+not-found" options={{ title: "Oops!" }} />
     </Stack>
     </NavigationThemeProvider>
