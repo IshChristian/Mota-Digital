@@ -950,6 +950,18 @@ export default {
     submit_failed_title: "Submission failed",
     submit_failed: "KYC submission failed. Check your connection and try again.",
   },
+  release: {
+    title: "Update MOTA",
+    body: "MOTA {{version}} is ready. Update now for the newest features and fixes.",
+    later: "Later",
+    update: "Update now",
+    forced_title: "Please update MOTA",
+    forced_body: "This version of MOTA is no longer supported. Update the app to keep riding and driving with MOTA.",
+    versions: "Your version {{installed}} · New version {{latest}}",
+    open_play_store: "Update on Google Play",
+    open_app_store: "Update on the App Store",
+    no_link: "Open your app store and update MOTA.",
+  },
   dkyc: {
     send_offline: "No internet right now. Your answers are kept on this phone; tap Send again when you're connected.",
     kept_on_phone: "Your answers are kept on this phone; you can try again.",

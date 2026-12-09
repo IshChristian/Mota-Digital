@@ -951,6 +951,18 @@ export default {
     submit_failed_title: "Kutuma kumeshindwa",
     submit_failed: "Kutuma kumeshindwa. Angalia mtandao na ujaribu tena.",
   },
+  release: {
+    title: "Sasisha MOTA",
+    body: "MOTA {{version}} iko tayari. Sasisha sasa upate vipengele vipya na marekebisho.",
+    later: "Baadaye",
+    update: "Sasisha sasa",
+    forced_title: "Tafadhali sasisha MOTA",
+    forced_body: "Toleo hili la MOTA halitumiki tena. Sasisha programu ili uendelee kutumia MOTA.",
+    versions: "Toleo lako {{installed}} · Toleo jipya {{latest}}",
+    open_play_store: "Sasisha kwenye Google Play",
+    open_app_store: "Sasisha kwenye App Store",
+    no_link: "Fungua duka la programu na usasishe MOTA.",
+  },
   dkyc: {
     send_offline: "Hakuna mtandao sasa hivi. Majibu yako yamehifadhiwa kwenye simu hii; gusa Tuma tena ukiunganishwa.",
     kept_on_phone: "Majibu yako yamehifadhiwa kwenye simu hii; unaweza kujaribu tena.",
