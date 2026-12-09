@@ -914,10 +914,6 @@ export default {
     submit_failed: "Échec de l'envoi. Vérifiez votre connexion et réessayez.",
   },
   dkyc: {
-    disabled_title: "Votre compte chauffeur est désactivé",
-    disabled_body: "MOTA a désactivé ce compte chauffeur : la vérification ne peut pas continuer ici. Appelez ou écrivez à MOTA et nous vérifierons avec vous.",
-    disabled_call: "Appeler MOTA · {{phone}}",
-    disabled_whatsapp: "WhatsApp MOTA (messages uniquement)",
     load_failed: "Impossible de charger votre vérification. Vérifiez votre connexion.",
     save_failed: "Enregistrement impossible. Vérifiez votre connexion et réessayez.",
     missing: "Il manque encore : {{fields}}",

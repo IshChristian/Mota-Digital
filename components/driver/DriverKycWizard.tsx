@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,8 +14,6 @@ import { kycApi } from "@/services/api";
 import { accountContinuation } from "@/services/accountContinuation";
 import { uploadToCloudinary } from "@/services/cloudinary";
 import { chooseUploadFile } from "@/services/uploadSource";
-import { callNumber } from "@/utils/share";
-import { SUPPORT_CALL_PHONE, SUPPORT_WHATSAPP_URL, localPhone } from "@/constants/contact";
 import { DRIVER_KINDS, type DriverKind, driverKindOf, firstIncompleteStep, missingForStep, STEP_COUNT } from "./driverKycSteps";
 
 type Form = Record<string, string>;
@@ -32,24 +30,21 @@ export function DriverKycWizard() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const s = styles(colors);
-  const { user, refreshAccount, logout } = useAuth();
+  const { user, refreshAccount } = useAuth();
   const [form, setForm] = useState<Form>({});
   const [status, setStatus] = useState("not_submitted");
   const [remarks, setRemarks] = useState("");
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [saved, setSaved] = useState<"" | "saving" | "saved" | "failed">("");
   const [message, setMessage] = useState("");
   const [dateField, setDateField] = useState<string | null>(null);
   const scroll = useRef<ScrollView>(null);
-  const [disabled, setDisabled] = useState(false);
 
   const load = async () => {
     setLoading(true);
-    setLoadError("");
     try {
       const res = await kycApi.getMine();
       const data = res.data?.data || {};
@@ -60,10 +55,11 @@ export function DriverKycWizard() {
       setStatus(data.status || "not_submitted");
       setRemarks(data.remarks || "");
       setStep(firstIncompleteStep(filled));
-    } catch (e: any) {
-      // 403 "Account is deactivated": MOTA turned this driver account off. Say so plainly.
-      setDisabled(e?.response?.status === 403 && /deactivated/i.test(String(e?.response?.data?.message || "")));
-      setLoadError(e?.response?.data?.message || t("dkyc.load_failed"));
+    } catch {
+      // Whatever the server says, the driver starts verification at step 1. Saving each step
+      // reports its own problem in the footer if the connection or account has one.
+      setForm({ nationalIdNumber: user?.nationalId || "" });
+      setStep(0);
     } finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
@@ -151,28 +147,6 @@ export function DriverKycWizard() {
   };
 
   if (loading) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>;
-  if (disabled) return (
-    <View style={[s.center, { padding: 24, gap: 12 }]}>
-      <Feather name="slash" size={36} color={colors.error || "#DC2626"} />
-      <Text style={[s.title, { textAlign: "center" }]}>{t("dkyc.disabled_title")}</Text>
-      <Text style={[s.body, { textAlign: "center", maxWidth: 420 }]}>{t("dkyc.disabled_body")}</Text>
-      <TouchableOpacity accessibilityRole="button" style={[s.primary, { alignSelf: "stretch", maxWidth: 420, width: "100%" }]} onPress={() => void callNumber(SUPPORT_CALL_PHONE)}>
-        <Text style={s.primaryText}>{t("dkyc.disabled_call", { phone: localPhone(SUPPORT_CALL_PHONE) })}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" style={[s.secondary, { alignSelf: "stretch", maxWidth: 420, width: "100%" }]} onPress={() => void Linking.openURL(SUPPORT_WHATSAPP_URL)}>
-        <Text style={s.secondaryText}>{t("dkyc.disabled_whatsapp")}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" style={{ padding: 12 }} onPress={() => void logout()}>
-        <Text style={{ color: colors.textSecondary }}>{t("setup.sign_out")}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-  if (loadError) return (
-    <View style={[s.center, { padding: 24, gap: 12 }]}>
-      <Text style={{ color: colors.textPrimary, textAlign: "center" }}>{loadError}</Text>
-      <TouchableOpacity accessibilityRole="button" style={s.primary} onPress={() => void load()}><Text style={s.primaryText}>{t("dkyc.retry")}</Text></TouchableOpacity>
-    </View>
-  );
   // Approved drivers only come here to renew an expiring document: keep the full form for that.
   if (status === "approved") return <RoleKycScreen kind="driver" />;
 

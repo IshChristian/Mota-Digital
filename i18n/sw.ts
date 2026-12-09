@@ -952,10 +952,6 @@ export default {
     submit_failed: "Kutuma kumeshindwa. Angalia mtandao na ujaribu tena.",
   },
   dkyc: {
-    disabled_title: "Akaunti yako ya dereva imezimwa",
-    disabled_body: "MOTA imezima akaunti hii ya dereva, kwa hiyo uthibitisho hauwezi kuendelea hapa. Piga simu au tuma ujumbe kwa MOTA tuangalie pamoja.",
-    disabled_call: "Piga MOTA · {{phone}}",
-    disabled_whatsapp: "WhatsApp MOTA (ujumbe tu)",
     load_failed: "Imeshindwa kupakia uthibitisho wako. Angalia mtandao wako.",
     save_failed: "Imeshindwa kuhifadhi. Angalia mtandao na ujaribu tena.",
     missing: "Bado vinahitajika: {{fields}}",

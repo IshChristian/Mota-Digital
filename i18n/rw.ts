@@ -914,10 +914,6 @@ export default {
     submit_failed: "Kohereza byanze. Reba interineti wongere ugerageze.",
   },
   dkyc: {
-    disabled_title: "Konti yawe y'umushoferi yahagaritswe",
-    disabled_body: "MOTA yahagaritse iyi konti y'umushoferi, bityo igenzura ntirishobora gukomeza hano. Hamagara cyangwa wandikire MOTA tubirebere hamwe.",
-    disabled_call: "Hamagara MOTA · {{phone}}",
-    disabled_whatsapp: "WhatsApp MOTA (ubutumwa gusa)",
     load_failed: "Ntibyashobotse gufungura igenzura ryawe. Reba interineti yawe.",
     save_failed: "Ntibyabitswe. Reba interineti wongere ugerageze.",
     missing: "Haracyakenewe: {{fields}}",
