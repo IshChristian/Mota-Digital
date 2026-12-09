@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import DateTimePicker from "@/components/ui/DateTimePicker";
 import { Alert } from "@/components/GlobalAlert";
@@ -18,6 +19,8 @@ import { DRIVER_KINDS, type DriverKind, driverKindOf, firstIncompleteStep, missi
 
 type Form = Record<string, string>;
 const dateOnly = (value?: string) => (value ? value.slice(0, 10) : "");
+const nonEmpty = (values: Form) => Object.fromEntries(Object.entries(values).filter(([, v]) => v && String(v).trim())) as Form;
+const DRAFT_PREFIX = "driverKycDraft:";
 
 /**
  * Driver verification in 3 short steps (you, your licence, your vehicle). Every upload and every
@@ -38,19 +41,25 @@ export function DriverKycWizard() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
-  const [saved, setSaved] = useState<"" | "saving" | "saved" | "failed">("");
+  const [saved, setSaved] = useState<"" | "saving" | "saved" | "local">("");
   const [message, setMessage] = useState("");
   const [dateField, setDateField] = useState<string | null>(null);
   const scroll = useRef<ScrollView>(null);
+  // A copy of the form on the phone: nothing is lost if the server can't save a step.
+  const localKey = DRAFT_PREFIX + String(user?.id || "me");
+  const formRef = useRef<Form>({});
+  formRef.current = form;
+  const keepOnPhone = (values: Form) => AsyncStorage.setItem(localKey, JSON.stringify(nonEmpty({ ...formRef.current, ...values }))).catch(() => {});
 
   const load = async () => {
     setLoading(true);
+    const onPhone: Form = await AsyncStorage.getItem(localKey).then((v) => (v ? JSON.parse(v) : {})).catch(() => ({}));
     try {
       const res = await kycApi.getMine();
       const data = res.data?.data || {};
       const values: Form = Object.fromEntries(Object.entries(data).filter(([, v]) => typeof v === "string")) as Form;
       for (const key of Object.keys(values)) if (key.endsWith("ExpiresAt")) values[key] = dateOnly(values[key]);
-      const filled = { nationalIdNumber: user?.nationalId || "", ...values };
+      const filled = { nationalIdNumber: user?.nationalId || "", ...onPhone, ...nonEmpty(values) };
       setForm(filled);
       setStatus(data.status || "not_submitted");
       setRemarks(data.remarks || "");
@@ -58,27 +67,30 @@ export function DriverKycWizard() {
     } catch {
       // Whatever the server says, the driver starts verification at step 1. Saving each step
       // reports its own problem in the footer if the connection or account has one.
-      setForm({ nationalIdNumber: user?.nationalId || "" });
-      setStep(0);
+      const filled = { nationalIdNumber: user?.nationalId || "", ...onPhone };
+      setForm(filled);
+      setStep(firstIncompleteStep(filled));
     } finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
 
   const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
 
-  /** Saves the given values (or the whole form) as a draft. Never throws. */
+  /**
+   * Saves the given values as a draft: always on the phone, and on the server when it can.
+   * Never blocks the driver: if the server can't save, the footer says it's kept on the phone
+   * and everything is sent together with "Send for review".
+   */
   const saveDraft = async (values: Form) => {
-    const body = Object.fromEntries(Object.entries(values).filter(([, v]) => v && String(v).trim()));
-    if (!Object.keys(body).length) return true;
+    const body = nonEmpty(values);
+    if (!Object.keys(body).length) return;
+    await keepOnPhone(body);
     setSaved("saving");
     try {
       await kycApi.saveDraft(body);
       setSaved("saved");
-      return true;
-    } catch (e: any) {
-      setSaved("failed");
-      setMessage(e?.response?.data?.message || t("dkyc.save_failed"));
-      return false;
+    } catch {
+      setSaved("local");
     }
   };
 
@@ -93,7 +105,7 @@ export function DriverKycWizard() {
       set(key, url);
       await saveDraft({ [key]: url });
     } catch (e: any) {
-      setMessage(e?.message || t("kyc.upload_error"));
+      setMessage(t("dkyc.upload_failed"));
     } finally { setUploading(null); }
   };
 
@@ -120,9 +132,8 @@ export function DriverKycWizard() {
     }
     setMessage("");
     setBusy(true);
-    const ok = await saveDraft(form);
+    await saveDraft(form);
     setBusy(false);
-    if (!ok) return;
     if (step < STEP_COUNT - 1) {
       setStep(step + 1);
       scroll.current?.scrollTo({ y: 0, animated: true });
@@ -137,12 +148,14 @@ export function DriverKycWizard() {
       const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v && String(v).trim()));
       const res = await kycApi.submitMine(body);
       setStatus("submitted");
+      await AsyncStorage.removeItem(localKey).catch(() => {});
       const account = await refreshAccount().catch(() => null);
       // First-time verification is approved at once; a corrected one waits for MOTA staff.
       Alert.alert(t("kyc.sent_title"), res.data?.approved ? t("dkyc.sent_body") : t("kyc.sent_body"));
       if (account) router.replace(accountContinuation(account) as any);
     } catch (e: any) {
-      setMessage(e?.response?.data?.message || t("kyc.submit_failed"));
+      // The words are already plain (services/api.ts); the form stays on the phone to try again.
+      setMessage(e?.response ? `${e.response.data?.message || t("kyc.submit_failed")} ${t("dkyc.kept_on_phone")}` : t("dkyc.send_offline"));
     } finally { setBusy(false); }
   };
 
@@ -254,7 +267,7 @@ export function DriverKycWizard() {
       </ScrollView>
 
       <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Text style={s.saved}>{saved === "saving" ? t("dkyc.saving") : saved === "saved" ? t("dkyc.saved") : saved === "failed" ? t("dkyc.not_saved") : t("dkyc.autosave")}</Text>
+        <Text style={s.saved}>{saved === "saving" ? t("dkyc.saving") : saved === "saved" ? t("dkyc.saved") : saved === "local" ? t("dkyc.saved_local") : t("dkyc.autosave")}</Text>
         <View style={{ flexDirection: "row", gap: 10 }}>
           {step > 0 ? <TouchableOpacity accessibilityRole="button" style={s.secondary} disabled={busy} onPress={() => { setMessage(""); setStep(step - 1); }}><Text style={s.secondaryText}>{t("dkyc.back")}</Text></TouchableOpacity> : null}
           {status === "submitted" ? (

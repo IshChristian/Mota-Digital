@@ -951,6 +951,10 @@ export default {
     submit_failed: "KYC submission failed. Check your connection and try again.",
   },
   dkyc: {
+    send_offline: "No internet right now. Your answers are kept on this phone; tap Send again when you're connected.",
+    kept_on_phone: "Your answers are kept on this phone; you can try again.",
+    upload_failed: "The photo didn't upload. Check your internet and tap it again.",
+    saved_local: "✓ Saved on this phone. It will be sent when you tap Send.",
     load_failed: "Could not load your verification. Check your connection.",
     save_failed: "Could not save. Check your connection and try again.",
     missing: "Still needed: {{fields}}",
@@ -977,7 +981,6 @@ export default {
     later_note: "Technical inspection and other papers can be added later from your home screen.",
     saving: "Saving…",
     saved: "✓ Progress saved. You can stop and continue later.",
-    not_saved: "Not saved yet. Check your connection.",
     autosave: "Your progress is saved as you go.",
     back: "Back",
     continue: "Continue",

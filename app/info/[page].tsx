@@ -38,7 +38,7 @@ const information = {
       ],
       [
         "Operations",
-        "Authorized support and administration teams monitor requests, disputes, payments, verification, and service health.",
+        "MOTA support teams monitor requests, disputes, payments, verification, and service health.",
       ],
     ],
   },

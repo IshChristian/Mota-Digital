@@ -952,6 +952,10 @@ export default {
     submit_failed: "Kutuma kumeshindwa. Angalia mtandao na ujaribu tena.",
   },
   dkyc: {
+    send_offline: "Hakuna mtandao sasa hivi. Majibu yako yamehifadhiwa kwenye simu hii; gusa Tuma tena ukiunganishwa.",
+    kept_on_phone: "Majibu yako yamehifadhiwa kwenye simu hii; unaweza kujaribu tena.",
+    upload_failed: "Picha haikupakiwa. Angalia mtandao wako na uiguse tena.",
+    saved_local: "✓ Imehifadhiwa kwenye simu hii. Itatumwa ukigusa Tuma.",
     load_failed: "Imeshindwa kupakia uthibitisho wako. Angalia mtandao wako.",
     save_failed: "Imeshindwa kuhifadhi. Angalia mtandao na ujaribu tena.",
     missing: "Bado vinahitajika: {{fields}}",
@@ -978,7 +982,6 @@ export default {
     later_note: "Ukaguzi wa gari na hati nyingine unaweza kuziongeza baadaye kutoka ukurasa wa mwanzo.",
     saving: "Inahifadhi…",
     saved: "✓ Maendeleo yamehifadhiwa. Unaweza kuendelea baadaye.",
-    not_saved: "Bado haijahifadhiwa. Angalia mtandao wako.",
     autosave: "Maendeleo yako yanahifadhiwa unapoendelea.",
     back: "Rudi",
     continue: "Endelea",

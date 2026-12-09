@@ -914,6 +914,10 @@ export default {
     submit_failed: "Échec de l'envoi. Vérifiez votre connexion et réessayez.",
   },
   dkyc: {
+    send_offline: "Pas de connexion pour le moment. Vos réponses restent sur ce téléphone ; touchez Envoyer une fois connecté.",
+    kept_on_phone: "Vos réponses restent sur ce téléphone ; vous pouvez réessayer.",
+    upload_failed: "La photo n'a pas été envoyée. Vérifiez votre connexion et touchez-la à nouveau.",
+    saved_local: "✓ Enregistré sur ce téléphone. Ce sera envoyé quand vous toucherez Envoyer.",
     load_failed: "Impossible de charger votre vérification. Vérifiez votre connexion.",
     save_failed: "Enregistrement impossible. Vérifiez votre connexion et réessayez.",
     missing: "Il manque encore : {{fields}}",
@@ -940,7 +944,6 @@ export default {
     later_note: "Le contrôle technique et les autres papiers peuvent être ajoutés plus tard depuis l'accueil.",
     saving: "Enregistrement…",
     saved: "✓ Progression enregistrée. Vous pouvez reprendre plus tard.",
-    not_saved: "Pas encore enregistré. Vérifiez votre connexion.",
     autosave: "Votre progression est enregistrée au fur et à mesure.",
     back: "Retour",
     continue: "Continuer",

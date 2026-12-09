@@ -914,6 +914,10 @@ export default {
     submit_failed: "Kohereza byanze. Reba interineti wongere ugerageze.",
   },
   dkyc: {
+    send_offline: "Nta interineti ihari ubu. Ibisubizo byawe bibitswe kuri iyi telefone; ongera ukande Ohereza nubona interineti.",
+    kept_on_phone: "Ibisubizo byawe bibitswe kuri iyi telefone; ushobora kongera kugerageza.",
+    upload_failed: "Ifoto ntiyagiyeho. Reba interineti yawe wongere uyikandeho.",
+    saved_local: "✓ Byabitswe kuri iyi telefone. Bizoherezwa nukanda Ohereza.",
     load_failed: "Ntibyashobotse gufungura igenzura ryawe. Reba interineti yawe.",
     save_failed: "Ntibyabitswe. Reba interineti wongere ugerageze.",
     missing: "Haracyakenewe: {{fields}}",
@@ -940,7 +944,6 @@ export default {
     later_note: "Isuzuma ry'ikinyabiziga n'ibindi byangombwa wabyongeraho nyuma uhereye ahabanza.",
     saving: "Birabikwa…",
     saved: "✓ Byabitswe. Ushobora guhagarara ugakomeza nyuma.",
-    not_saved: "Ntibirabikwa. Reba interineti yawe.",
     autosave: "Ibyo wujuje bibikwa uko ugenda.",
     back: "Subira inyuma",
     continue: "Komeza",

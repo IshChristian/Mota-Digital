@@ -377,7 +377,7 @@ export default function CreateProfileScreen() {
           </TouchableOpacity>
 
           <Text style={s.disclaimer}>
-            Your profile will be reviewed by an admin. You'll be notified once
+            Your profile will be reviewed by MOTA support. You'll be notified once
             approved.
           </Text>
         </View>
