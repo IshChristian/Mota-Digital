@@ -14,7 +14,8 @@
     "build:android-bundle": "expo export --platform android --output-dir dist-android --clear",
     "verify:release": "pnpm typecheck && pnpm peers check && pnpm dlx expo-doctor@latest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "postinstall": "node scripts/patch-router-linking.cjs"
+    "postinstall": "node scripts/patch-router-linking.cjs",
+    "eas-build-post-install": "node scripts/strip-finance-routes.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.0",

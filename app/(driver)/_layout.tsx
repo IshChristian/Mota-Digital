@@ -17,6 +17,7 @@ import { useRideOffers } from "@/hooks/useRideOffers";
 import { offerId } from "@/utils/rideOffers";
 import { RideRequestModal } from "@/components/RideRequestModal";
 import { pageFrame, useWideLayout } from "@/hooks/useWideLayout";
+import { FINANCE_ENABLED } from "@/constants/features";
 
 // A raised price is worth showing again, so "Later" covers a request at its current fare only.
 const laterKey = (offer: any) => `${offerId(offer)}:${offer.offeredFare}`;
@@ -246,7 +247,7 @@ export default function TabLayout() {
         <Tabs.Screen name="finance" options={{ href: null }} />
         <Tabs.Screen name="kyc" options={{ href: null }} />
         <Tabs.Screen name="rides" options={{ href: null }} />
-        <Tabs.Screen name="savings" options={{ href: null }} />
+        {FINANCE_ENABLED && <Tabs.Screen name="savings" options={{ href: null }} />}
       </Tabs>
 
       <RideRequestModal

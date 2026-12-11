@@ -13,6 +13,7 @@ import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { walletApi, algorithmApi, driverApi } from "@/services/api";
+import { FINANCE_ENABLED } from "@/constants/features";
 
 const { width } = Dimensions.get("window");
 
@@ -178,6 +179,7 @@ export default function CardScreen() {
 
         {/* Action Buttons */}
         <View style={styles.actions}>
+          {FINANCE_ENABLED && (
           <TouchableOpacity
             style={[s(colors, isDark).primaryActionBtn]}
             onPress={() => router.push("/send-money")}
@@ -187,6 +189,7 @@ export default function CardScreen() {
             </View>
             <Text style={s(colors, isDark).primaryActionText}>Send Money</Text>
           </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={[s(colors, isDark).secondaryActionBtn]}
@@ -214,6 +217,7 @@ export default function CardScreen() {
             <Text style={s(colors, isDark).quickActionText}>Wallet</Text>
           </TouchableOpacity>
 
+          {FINANCE_ENABLED && (
           <TouchableOpacity
             style={s(colors, isDark).quickAction}
             onPress={() => router.push("/loans")}
@@ -221,11 +225,12 @@ export default function CardScreen() {
             <Feather name="briefcase" size={18} color={colors.textSecondary} />
             <Text style={s(colors, isDark).quickActionText}>Loans</Text>
           </TouchableOpacity>
+          )}
         </View>
 
         {/* QR Code */}
         <View style={styles.qrContainer}>
-          <Text style={[styles.qrLabel, { color: colors.textSecondary }]}>Scan to verify or receive money</Text>
+          <Text style={[styles.qrLabel, { color: colors.textSecondary }]}>{FINANCE_ENABLED ? "Scan to verify or receive money" : "Scan to verify this driver"}</Text>
           <View style={[styles.qrWrapper, { borderColor: tierColor }]}>
             <QRCode
               value={qrData}
