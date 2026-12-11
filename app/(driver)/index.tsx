@@ -27,6 +27,7 @@ import { useT } from "@/context/I18nContext";
 import { useTheme } from "@/context/ThemeContext";
 import Colors from "@/constants/colors";
 import { useFinanceStore } from "@/store/financeStore";
+import { FINANCE_ENABLED } from "@/constants/features";
 import { useEffect } from "react";
 import { AppAlert, type AlertType } from "@/components/AppAlert";
 
@@ -46,6 +47,7 @@ export default function DashboardScreen() {
     useFinanceStore();
 
   useEffect(() => {
+    if (!FINANCE_ENABLED) return;
     fetchRiskScore();
     fetchMigrationStage();
   }, []);
@@ -178,7 +180,7 @@ export default function DashboardScreen() {
           <Text style={s.name}>{user?.firstName || "Driver"}!</Text>
         </View>
         <View style={s.headerActions}>
-          {riskScore && (
+          {FINANCE_ENABLED && riskScore && (
             <TouchableOpacity
               style={[
                 s.iconButton,
@@ -234,7 +236,7 @@ export default function DashboardScreen() {
         <SlideButton key={isOnline ? "offline" : "online"} label={isOnline ? t("home.go_offline") : t("home.go_online")} icon="power" color={isOnline ? "#EF4444" : "#10B981"} loading={toggling} onConfirm={toggleAvailability} />
       </View>
 
-      {migrationStage?.currentStage === "repayment_trust" && (
+      {FINANCE_ENABLED && migrationStage?.currentStage === "repayment_trust" && (
         <View style={s.migrationBanner}>
           <Feather name="star" size={20} color="#FFD700" />
           <Text style={s.migrationText}>
@@ -315,6 +317,7 @@ export default function DashboardScreen() {
             <Text style={s.actionText}>{t("home.finance")}</Text>
           </TouchableOpacity>
 
+          {FINANCE_ENABLED && (
           <TouchableOpacity
             style={s.actionBtn}
             onPress={() => router.push("/(driver)/savings" as any)}
@@ -329,6 +332,7 @@ export default function DashboardScreen() {
             </View>
             <Text style={s.actionText}>{t("home.savings")}</Text>
           </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={s.actionBtn}
@@ -349,6 +353,8 @@ export default function DashboardScreen() {
             <Text style={s.actionText}>{t("log_ride")}</Text>
           </TouchableOpacity>
 
+          {FINANCE_ENABLED && (
+            <>
           <TouchableOpacity
             style={s.actionBtn}
             onPress={() => router.push("/send-money")}
@@ -386,6 +392,8 @@ export default function DashboardScreen() {
             </View>
             <Text style={s.actionText}>{t("loans")}</Text>
           </TouchableOpacity>
+            </>
+          )}
 
           {/* Fuel Vouchers — Tier 3+ only */}
           {["gold", "platinum", "gorilla"].includes(currentTier) && (

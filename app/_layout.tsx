@@ -30,6 +30,7 @@ import { GlobalAlert } from "@/components/GlobalAlert";
 import { useWebInputStyles } from "@/components/web/useWebInputStyles";
 // Registers the background location task before any screen mounts.
 import "@/services/driverLocation";
+import { FINANCE_ENABLED } from "@/constants/features";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -145,10 +146,12 @@ function ThemedStack() {
         name="card"
         options={{ presentation: "modal", title: "MOTA Membership Card" }}
       />
+      {FINANCE_ENABLED && (
       <Stack.Screen
         name="send-money"
         options={{ presentation: "modal", title: "Send Money" }}
       />
+      )}
       <Stack.Screen
         name="active-ride"
         options={{ presentation: "fullScreenModal", headerShown: false, ...full }}
@@ -157,10 +160,12 @@ function ThemedStack() {
         name="log-ride"
         options={{ presentation: "modal", title: "Log Ride" }}
       />
+      {FINANCE_ENABLED && (
       <Stack.Screen
         name="loans"
         options={{ presentation: "modal", title: "Loans" }}
       />
+      )}
       <Stack.Screen
         name="driver-profile/personal-info"
         options={{ title: "Personal Information" }}

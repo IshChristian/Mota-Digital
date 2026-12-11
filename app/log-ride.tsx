@@ -19,7 +19,7 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { driverApi, algorithmApi, getStoredToken, API_BASE_URL, transferApi, paymentApi } from "@/services/api";
+import { driverApi, algorithmApi, getStoredToken, API_BASE_URL, paymentApi } from "@/services/api";
 import { useT } from "@/context/I18nContext";
 import { useTheme } from "@/context/ThemeContext";
 import { RwandaPhoneInput } from "@/components/RwandaPhoneInput";

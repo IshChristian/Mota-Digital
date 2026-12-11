@@ -13,6 +13,7 @@ import { useRouter } from "expo-router";
 import { driverFinanceApi } from "@/services/api";
 import { useTheme } from "@/context/ThemeContext";
 import { DriverHeader } from "@/components/driver/DriverUI";
+import { FINANCE_ENABLED } from "@/constants/features";
 
 type Tx = {
   _id: string;
@@ -64,7 +65,7 @@ export default function DriverFinanceScreen() {
       <DriverHeader
         back
         title="Driver finance"
-        subtitle="Earnings, holds, savings, and benefits."
+        subtitle={FINANCE_ENABLED ? "Earnings, holds, savings, and benefits." : "Earnings, holds, and benefits."}
       />
       {error ? (
         <TouchableOpacity onPress={load}>
@@ -86,8 +87,12 @@ export default function DriverFinanceScreen() {
           </View>
           <View style={s.grid}>
             {[
-              ["Savings", data.balances.savings, "archive"],
-              ["Loan outstanding", data.balances.loanOutstanding, "file-text"],
+              ...(FINANCE_ENABLED
+                ? [
+                    ["Savings", data.balances.savings, "archive"],
+                    ["Loan outstanding", data.balances.loanOutstanding, "file-text"],
+                  ]
+                : []),
               ["Tier", data.tier.tier, "award"],
               ["Driver KYC", data.kyc.status, "shield"],
             ].map(([label, value, icon]) => (
@@ -114,6 +119,8 @@ export default function DriverFinanceScreen() {
                 color={colors.textPrimary}
               />
             </TouchableOpacity>
+            {FINANCE_ENABLED && (
+              <>
             <TouchableOpacity
               style={s.action}
               onPress={() => router.push("/(driver)/savings" as any)}
@@ -136,6 +143,8 @@ export default function DriverFinanceScreen() {
                 color={colors.textPrimary}
               />
             </TouchableOpacity>
+              </>
+            )}
             <TouchableOpacity
               style={s.action}
               onPress={() => router.push("/fuel-vouchers" as any)}
