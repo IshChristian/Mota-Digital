@@ -18,6 +18,8 @@ import { kigaliParts } from "@/utils/kigaliTime";
 import { usePassengerRide } from "@/hooks/usePassengerRide";
 import { MapCanvas } from "@/components/passenger/ride/MapCanvas";
 import { WhereToPanel } from "@/components/passenger/ride/WhereToPanel";
+import { FindDriverSheet } from "@/components/passenger/ride/FindDriverSheet";
+import type { DriverSearchResult } from "@/services/api";
 import { TripOptionsPanel, type TripChoice } from "@/components/passenger/ride/TripOptionsPanel";
 import { VerifyToRideCard, usePassengerVerification } from "@/components/passenger/VerifyToRideCard";
 import { SearchingPanel } from "@/components/passenger/ride/SearchingPanel";
@@ -169,7 +171,10 @@ export default function PassengerHomeScreen() {
   }, [verifyPrompt, verification.blocked, verification.needs]);
 
   // The last trip asked for, so "Try again" works after no driver answered or the driver cancelled.
-  type TripRequest = { pickup: Place; destination: Place; rideType: "ride" | "parcel"; choice: TripChoice };
+  type TripRequest = { pickup: Place; destination: Place; rideType: "ride" | "parcel"; choice: TripChoice; driverId?: string };
+  // A driver the passenger knows, found by name, plate or phone: the next request goes to them first.
+  const [chosenDriver, setChosenDriver] = useState<DriverSearchResult | null>(null);
+  const [findDriverOpen, setFindDriverOpen] = useState(false);
   const lastRequest = useRef<TripRequest | null>(null);
   const [retry, setRetry] = useState<null | { reason: RetryReason; trip: TripRequest; maxFare?: number }>(null);
   const [retryError, setRetryError] = useState("");
@@ -186,9 +191,15 @@ export default function PassengerHomeScreen() {
         passengers: req.choice.passengers,
         paymentMethod: req.choice.paymentMethod,
         ...(req.choice.scheduledAt ? kigaliParts(req.choice.scheduledAt) : {}),
+        ...(req.driverId ? { driverId: req.driverId } : {}),
       });
       const data = res.data?.data;
-      lastRequest.current = req;
+      // "Try again" later asks any nearby driver, not the chosen one again.
+      lastRequest.current = { ...req, driverId: undefined };
+      if (req.driverId) {
+        if (data?.requestedDriver) setNotice(t("fd.sent_to", { name: chosenDriver?.name || "" }));
+        setChosenDriver(null);
+      }
       if (data?.rideStatus === "scheduled") {
         setNotice(t("ux.ride_scheduled"));
         resetPlanning();
@@ -211,7 +222,7 @@ export default function PassengerHomeScreen() {
     setRequestError("");
     if (verification.blocked) { setVerifyPrompt(true); return; }
     setSubmitting(true);
-    const error = await submitRide({ pickup, destination, rideType, choice });
+    const error = await submitRide({ pickup, destination, rideType, choice, driverId: chosenDriver?.id });
     setSubmitting(false);
     if (error) setRequestError(error);
   };
@@ -220,7 +231,7 @@ export default function PassengerHomeScreen() {
     if (!retry) return;
     setRetryError("");
     setSubmitting(true);
-    const error = await submitRide({ ...retry.trip, choice: { ...retry.trip.choice, offer: fare, scheduledAt: null } });
+    const error = await submitRide({ ...retry.trip, driverId: undefined, choice: { ...retry.trip.choice, offer: fare, scheduledAt: null } });
     setSubmitting(false);
     if (error) setRetryError(error);
     else setRetry(null);
@@ -415,12 +426,14 @@ export default function PassengerHomeScreen() {
             <View style={{ display: verifyPrompt && verification.needs ? "none" : "flex" }}>
               <TripOptionsPanel destinationName={destination.name} pickupName={pickupOverride ? pickup.name : `${t("trip.current_location")} · ${pickup.name}`} rideType={rideType} options={options} optionsError={optionsError} walletBalance={walletBalance}
                 preferredPayment={user?.preferredPayment === "WALLET" ? "wallet" : "cash"} submitting={submitting} submitError={requestError}
+                chosenDriver={chosenDriver ? { name: chosenDriver.name, vehicleType: chosenDriver.vehicleType === "car" ? "car" : "motor" } : null} onClearDriver={() => setChosenDriver(null)}
                 onBack={() => setDestination(null)} onChangePickup={() => setPickOnMap(true)} onTopUp={openWallet} onSubmit={request} />
             </View>
           </>
         ) : (
           <WhereToPanel pickup={pickup} pickupIsGps={!pickupOverride} near={gps ?? KIGALI} rideType={rideType} walletBalance={walletBalance} onRideType={setRideType} onPickup={setPickupOverride}
-            onPickPickupOnMap={() => setPickOnMap(true)} onDestination={setDestination} onTopUp={openWallet} onNotice={setNotice} />
+            onPickPickupOnMap={() => setPickOnMap(true)} onDestination={setDestination} onTopUp={openWallet} onNotice={setNotice}
+            chosenDriverName={chosenDriver?.name ?? null} onFindDriver={() => setFindDriverOpen(true)} onClearDriver={() => setChosenDriver(null)} />
         )}
     </>
   );
@@ -449,6 +462,14 @@ export default function PassengerHomeScreen() {
       <VehicleCard driverId={vehicleId} onClose={() => setVehicleId(null)} />
     </View>
   ) : null;
+  const findDriverSheet = (
+    <FindDriverSheet visible={findDriverOpen} onClose={() => setFindDriverOpen(false)} onBook={(driver) => {
+      setChosenDriver(driver);
+      setFindDriverOpen(false);
+      setRideType("ride");
+      setNotice(t("fd.chosen", { name: driver.name }));
+    }} />
+  );
   const driversChip = !ride && !destination ? (
     <View style={s.chip}>
       <View style={[s.chipDot, { backgroundColor: nearby.length ? colors.success : colors.textTertiary }]} />
@@ -520,6 +541,7 @@ export default function PassengerHomeScreen() {
         {pickBanner}
         {noticeToast}
         {vehicleCard}
+        {findDriverSheet}
         <View style={s.wideMapButtons}>{locateButton}</View>
         {sheets}
       </View>
@@ -548,6 +570,7 @@ export default function PassengerHomeScreen() {
         {locateButton}
       </View>
       {vehicleCard}
+      {findDriverSheet}
 
       <Animated.View onLayout={(e: LayoutChangeEvent) => setSheetHeight(e.nativeEvent.layout.height)} style={[s.sheet, { maxHeight: sheetLimit, paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View {...drag.panHandlers} style={s.dragZone}>

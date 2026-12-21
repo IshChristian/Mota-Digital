@@ -14,6 +14,7 @@ import { Feather } from "@expo/vector-icons";
 import { ridesApi } from "@/services/api";
 import { useTheme } from "@/context/ThemeContext";
 import { useT } from "@/context/I18nContext";
+import { useAuth } from "@/context/AuthContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MapCanvas } from "@/components/passenger/ride/MapCanvas";
 import { useLiveLocation } from "@/hooks/useLiveLocation";
@@ -37,6 +38,8 @@ export default function DriverRequestsScreen() {
   const { position } = useLiveLocation();
   const me = position ? { latitude: position.latitude, longitude: position.longitude } : null;
   const [manualRefresh, setManualRefresh] = useState(false);
+  const { user } = useAuth();
+  const online = user?.isOnline === true;
   const query = useQuery({
     queryKey: ["driver-ride-requests"],
     queryFn: async () => {
@@ -90,7 +93,7 @@ export default function DriverRequestsScreen() {
             <DriverHeader
               title={t("drive.nearby_title")}
               subtitle={t("drive.nearby_sub")}
-              action={<StatusPill label={t("drive.live")} tone="success" />}
+              action={<StatusPill label={online ? t("drive.live") : t("home.offline")} tone={online ? "success" : "neutral"} />}
             />
             {!wide ? (
               <DriverCard style={styles.mapCard}>
@@ -126,11 +129,16 @@ export default function DriverRequestsScreen() {
               color={colors.primary}
             />
           ) : (
-            <EmptyState
-              icon="radio"
-              title={t("drive.none_title")}
-              message={t("drive.none_body")}
-            />
+            online ? (
+              <EmptyState icon="radio" title={t("drive.none_title")} message={t("drive.none_body")} />
+            ) : (
+              <EmptyState
+                icon="power"
+                title={t("dx.offline_title")}
+                message={t("dx.offline_body")}
+                action={<TouchableOpacity accessibilityRole="button" onPress={() => router.push("/(driver)" as any)} style={[styles.goOnline, { backgroundColor: colors.success }]}><Text style={styles.goOnlineText}>{t("home.go_online")}</Text></TouchableOpacity>}
+              />
+            )
           )
         }
         renderItem={({ item }: any) => {
@@ -143,13 +151,13 @@ export default function DriverRequestsScreen() {
           return (
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={`Open ride request from ${pickup}`}
+              accessibilityLabel={t("dx.open_request_from", { place: pickup })}
               activeOpacity={0.82}
               onPress={() => openRequest(requestId(item))}
             >
               <DriverCard style={styles.requestCard}>
                 <View style={styles.requestTop}>
-                  <StatusPill label={t("drive.new_request")} tone="warning" />
+                  <StatusPill label={item.requestedYou ? t("dx.requested_you_pill") : t("drive.new_request")} tone={item.requestedYou ? "success" : "warning"} />
                   <Text style={[styles.fare, { color: colors.textPrimary }]}>
                     {Number(
                       item.offeredFare || item.fare || 0,
@@ -253,6 +261,8 @@ export default function DriverRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
+  goOnline: { borderRadius: 14, paddingHorizontal: 20, paddingVertical: 12, marginTop: 8 },
+  goOnlineText: { color: "#fff", fontFamily: "Inter_700Bold", fontSize: 15 },
   content: {
     paddingHorizontal: 18,
     gap: 12,
