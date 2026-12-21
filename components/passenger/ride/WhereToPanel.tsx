@@ -11,22 +11,28 @@ import { PARCEL_DELIVERY_ENABLED } from "@/constants/features";
 import { TRUCK_PHOTOS } from "@/constants/moving";
 
 type SavedPlace = Place & { _id: string; label: string };
+type Mode = "destination" | "pickup" | "home" | "work";
 type Props = {
   pickup: Place;
   pickupIsGps: boolean;
   near: { latitude: number; longitude: number };
   rideType: "ride" | "parcel";
+  walletBalance: number | null;
   onRideType: (t: "ride" | "parcel") => void;
   onPickup: (p: Place | null) => void; // null = back to GPS
+  onPickPickupOnMap: () => void;
   onDestination: (p: Place) => void;
+  onTopUp: () => void;
+  /** Short confirmation shown by the home screen (e.g. "Saved as Home"). */
+  onNotice: (message: string) => void;
 };
 
 /** "Where to?" first: destination search with saved + recent places, editable pickup. */
-export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, onPickup, onDestination }: Props) {
+export function WhereToPanel({ pickup, pickupIsGps, near, rideType, walletBalance, onRideType, onPickup, onPickPickupOnMap, onDestination, onTopUp, onNotice }: Props) {
   const { colors } = useTheme();
   const t = useT();
   const s = rideStyles(colors);
-  const [editing, setEditing] = useState<"destination" | "pickup">("destination");
+  const [mode, setMode] = useState<Mode>("destination");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[]>([]);
   const [busy, setBusy] = useState(false);
@@ -36,10 +42,10 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
   const [searchOpen, setSearchOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const seq = useRef(0);
+  const router = useRouter();
 
-  useEffect(() => {
-    placesApi.list().then((res) => { setSaved(res.data.data.saved); setRecent(res.data.data.recent); }).catch(() => {});
-  }, []);
+  const loadPlaces = () => placesApi.list().then((res) => { setSaved(res.data.data.saved); setRecent(res.data.data.recent); }).catch(() => {});
+  useEffect(() => { void loadPlaces(); }, []);
 
   useEffect(() => {
     const q = query.trim();
@@ -49,9 +55,9 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
     const timer = setTimeout(async () => {
       try {
         const res = await mapsApi.search(q, near);
-        if (id === seq.current) { setResults(res.data.data); setError(res.data.data.length ? "" : "No places found. Try another name, or tap the map."); }
-      } catch (e: any) {
-        if (id === seq.current) setError(e?.response?.data?.message || "Search is unavailable. Tap the map instead.");
+        if (id === seq.current) { setResults(res.data.data); setError(res.data.data.length ? "" : t("ux.search_none")); }
+      } catch {
+        if (id === seq.current) setError(t("ux.search_unavailable"));
       } finally {
         if (id === seq.current) setBusy(false);
       }
@@ -59,85 +65,98 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
     return () => clearTimeout(timer);
   }, [query]);
 
-  const choose = (place: Place) => {
+  const shortcut = (label: string) => saved.find((p) => p.label.toLowerCase() === label.toLowerCase());
+
+  const choose = async (place: Place) => {
     seq.current++;
+    const current = mode;
     setQuery("");
     setResults([]);
     setSearchOpen(false);
-    if (editing === "pickup") { onPickup(place); setEditing("destination"); }
-    else onDestination(place);
+    setMode("destination");
+    if (current === "pickup") { onPickup(place); return; }
+    if (current === "home" || current === "work") {
+      const label = current === "home" ? "Home" : "Work";
+      // Saved once, then the chip goes straight there. The trip starts either way.
+      placesApi.save({ label, name: place.name, latitude: place.latitude, longitude: place.longitude, ...(place.address ? { address: place.address } : {}) })
+        .then(() => { onNotice(t("ux.saved_as", { label: t(current === "home" ? "trip.home" : "trip.work") })); void loadPlaces(); })
+        .catch(() => onNotice(t("ux.save_place_failed")));
+    }
+    onDestination(place);
   };
-  const openSearch = (mode: "destination" | "pickup") => { setEditing(mode); setQuery(""); setResults([]); setError(""); setSearchOpen(true); };
-  const closeSearch = () => { seq.current++; setSearchOpen(false); setQuery(""); setResults([]); setEditing("destination"); };
+  const openSearch = (next: Mode) => { setMode(next); setQuery(""); setResults([]); setError(""); setSearchOpen(true); };
+  const closeSearch = () => { seq.current++; setSearchOpen(false); setQuery(""); setResults([]); setMode("destination"); };
 
-  const router = useRouter();
-  const shortcut = (label: string) => saved.find((p) => p.label.toLowerCase() === label.toLowerCase());
+  const searchTitle = mode === "pickup" ? t("trip.search_pickup") : mode === "home" ? t("ux.set_home") : mode === "work" ? t("ux.set_work") : t("trip.where_to");
 
   return (
     <View style={s.panel}>
       {PARCEL_DELIVERY_ENABLED ? (<View style={[s.row, { gap: 8 }]}>
-        {(["ride", "parcel"] as const).map((mode) => (
-          <TouchableOpacity key={mode} accessibilityRole="radio" accessibilityState={{ selected: rideType === mode }} onPress={() => onRideType(mode)} style={[s.chip, rideType === mode && s.chipActive]}>
-            <Feather name={mode === "ride" ? "navigation" : "package"} size={15} color={rideType === mode ? colors.primary : colors.textSecondary} />
-            <Text style={s.chipText}>{t(mode === "ride" ? "trip.ride_mode" : "trip.parcel_mode")}</Text>
+        {(["ride", "parcel"] as const).map((kind) => (
+          <TouchableOpacity key={kind} accessibilityRole="radio" accessibilityState={{ selected: rideType === kind }} onPress={() => onRideType(kind)} style={[s.chip, rideType === kind && s.chipActive]}>
+            <Feather name={kind === "ride" ? "navigation" : "package"} size={15} color={rideType === kind ? colors.primary : colors.textSecondary} />
+            <Text style={s.chipText}>{t(kind === "ride" ? "trip.ride_mode" : "trip.parcel_mode")}</Text>
           </TouchableOpacity>
         ))}
       </View>) : null}
 
-      <Text style={s.title}>{t("trip.where_to")}</Text>
-
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.change_pickup")} onPress={() => openSearch("pickup")} style={[s.card, s.row]}>
-        <View style={[s.iconBubble, { backgroundColor: `${colors.success}22` }]}><Feather name="circle" size={14} color={colors.success} /></View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.subtitle}>{t("trip.from")}</Text>
-          <Text style={s.body} numberOfLines={1}>{pickupIsGps ? `${t("trip.current_location")} · ${pickup.name}` : pickup.name}</Text>
-        </View>
-        <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>{t("trip.change_pickup")}</Text>
-      </TouchableOpacity>
+      <Text accessibilityRole="header" style={s.title}>{t("trip.where_to")}</Text>
 
       {/* Tapping opens the full-screen search: the field sits at the top, so the keyboard never covers it. */}
-      <TouchableOpacity accessibilityRole="search" accessibilityLabel={t("trip.search_destination")} onPress={() => openSearch("destination")} style={[s.inputBox, { minHeight: 50 }]}>
-        <Feather name="search" size={18} color={colors.primary} />
+      <TouchableOpacity accessibilityRole="search" accessibilityLabel={t("trip.search_destination")} onPress={() => openSearch("destination")} style={[s.inputBox, { minHeight: 54, borderColor: colors.primary, borderWidth: 1.5 }]}>
+        <Feather name="search" size={20} color={colors.primary} />
         <Text style={[s.body, { flex: 1, color: colors.textTertiary }]} numberOfLines={1}>{t("trip.search_destination")}</Text>
       </TouchableOpacity>
+
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.change_pickup")} onPress={() => openSearch("pickup")} style={[s.row, { paddingVertical: 2 }]}>
+        <Feather name="circle" size={12} color={colors.success} />
+        <Text style={[s.subtitle, { flex: 1 }]} numberOfLines={1}>{t("trip.from")}: {pickupIsGps ? `${t("trip.current_location")} · ${pickup.name}` : pickup.name}</Text>
+        <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{t("trip.change_pickup")}</Text>
+      </TouchableOpacity>
+
+      <View style={[s.row, { flexWrap: "wrap" }]}>
+        {(["Home", "Work"] as const).map((label) => {
+          const place = shortcut(label);
+          const key = label === "Home" ? "home" : "work";
+          return (
+            <TouchableOpacity key={label} accessibilityRole="button" accessibilityHint={place ? place.name : t(key === "home" ? "ux.set_home" : "ux.set_work")} onPress={() => (place ? void choose(place) : openSearch(key))} style={s.chip}>
+              <Feather name={label === "Home" ? "home" : "briefcase"} size={15} color={colors.primary} />
+              <Text style={s.chipText}>{place ? t(key === "home" ? "trip.home" : "trip.work") : t(key === "home" ? "ux.add_home" : "ux.add_work")}</Text>
+            </TouchableOpacity>
+          );
+        })}
+        {saved.filter((p) => !["home", "work"].includes(p.label.toLowerCase())).map((p) => (
+          <TouchableOpacity key={p._id} accessibilityRole="button" onPress={() => void choose(p)} style={s.chip}><Feather name="star" size={15} color={colors.primary} /><Text style={s.chipText}>{p.label}</Text></TouchableOpacity>
+        ))}
+      </View>
+
+      {recent.length ? <Text style={s.label}>{t("trip.recent")}</Text> : null}
+      {recent.slice(0, 3).map((place, i) => (
+        <TouchableOpacity key={`recent-${i}`} accessibilityRole="button" style={s.listItem} onPress={() => void choose(place)}>
+          <View style={s.iconBubble}><Feather name="clock" size={16} color={colors.primary} /></View>
+          <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>{place.name}</Text>
+        </TouchableOpacity>
+      ))}
       <Text style={s.subtitle}>{t("trip.tap_map_hint")}</Text>
 
-      {editing === "destination" ? (
-        <>
-          <View style={[s.row, { flexWrap: "wrap" }]}>
-            {(["Home", "Work"] as const).map((label) => {
-              const place = shortcut(label);
-              return (
-                <TouchableOpacity key={label} disabled={!place} onPress={() => place && choose(place)} style={[s.chip, !place && { opacity: 0.5 }]} accessibilityHint={place ? undefined : "Save this place from the ride summary to use it here"}>
-                  <Feather name={label === "Home" ? "home" : "briefcase"} size={15} color={colors.primary} />
-                  <Text style={s.chipText}>{t(label === "Home" ? "trip.home" : "trip.work")}</Text>
-                </TouchableOpacity>
-              );
-            })}
-            {saved.filter((p) => !["home", "work"].includes(p.label.toLowerCase())).map((p) => (
-              <TouchableOpacity key={p._id} onPress={() => choose(p)} style={s.chip}><Feather name="star" size={15} color={colors.primary} /><Text style={s.chipText}>{p.label}</Text></TouchableOpacity>
-            ))}
-          </View>
-          {recent.length ? <Text style={s.label}>{t("trip.recent")}</Text> : null}
-          {recent.map((place, i) => (
-            <TouchableOpacity key={`recent-${i}`} style={s.listItem} onPress={() => choose(place)}>
-              <View style={s.iconBubble}><Feather name="clock" size={16} color={colors.primary} /></View>
-              <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>{place.name}</Text>
-            </TouchableOpacity>
-          ))}
-        </>
-      ) : null}
+      {/* Wallet: always visible, with a nudge to add money for cash-free rides. */}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("ux.wallet")} ${walletBalance == null ? "" : `${walletBalance.toLocaleString()} RWF`}`} onPress={onTopUp} style={[s.card, s.row]}>
+        <View style={s.iconBubble}><Feather name="credit-card" size={16} color={colors.primary} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.body}>{t("ux.wallet")} · <Text style={{ fontFamily: "Inter_700Bold" }}>{walletBalance == null ? "—" : `${walletBalance.toLocaleString()} RWF`}</Text></Text>
+          <Text style={s.subtitle} numberOfLines={2}>{walletBalance ? t("ux.wallet_ready") : t("ux.wallet_empty_hint")}</Text>
+        </View>
+        <Text style={{ color: colors.primary, fontFamily: "Inter_700Bold" }}>{t("ux.add_money")}</Text>
+      </TouchableOpacity>
 
-      {!query && editing === "destination" ? (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("move.entry_title")} ${t("move.entry_body")}`} onPress={() => router.push("/move" as any)} style={[s.card, s.row, { padding: 10 }]}>
-          <Image source={TRUCK_PHOTOS.small} style={{ width: 72, height: 48, borderRadius: 10 }} accessibilityIgnoresInvertColors />
-          <View style={{ flex: 1 }}>
-            <Text style={[s.body, { fontFamily: "Inter_700Bold" }]}>{t("move.entry_title")} · {t("move.brand")}</Text>
-            <Text style={s.subtitle} numberOfLines={2}>{t("move.entry_body")}</Text>
-          </View>
-          <Feather name="chevron-right" size={20} color={colors.textSecondary} />
-        </TouchableOpacity>
-      ) : null}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("move.entry_title")} ${t("move.entry_body")}`} onPress={() => router.push("/move" as any)} style={[s.card, s.row, { padding: 10 }]}>
+        <Image source={TRUCK_PHOTOS.small} style={{ width: 72, height: 48, borderRadius: 10 }} accessibilityIgnoresInvertColors />
+        <View style={{ flex: 1 }}>
+          <Text style={[s.body, { fontFamily: "Inter_700Bold" }]}>{t("move.entry_title")} · {t("move.brand")}</Text>
+          <Text style={s.subtitle} numberOfLines={2}>{t("move.entry_body")}</Text>
+        </View>
+        <Feather name="chevron-right" size={20} color={colors.textSecondary} />
+      </TouchableOpacity>
 
       <Modal visible={searchOpen} animationType="slide" onRequestClose={closeSearch} statusBarTranslucent>
         <View style={{ flex: 1, backgroundColor: colors.backgroundCard, paddingTop: insets.top + 8 }}>
@@ -146,12 +165,14 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.cancel")} onPress={closeSearch} style={{ padding: 6 }}>
                 <Feather name="arrow-left" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
-              <Text style={[s.title, { flex: 1 }]}>{t(editing === "pickup" ? "trip.search_pickup" : "trip.where_to")}</Text>
+              <Text accessibilityRole="header" style={[s.title, { flex: 1 }]}>{searchTitle}</Text>
             </View>
-            <View style={[s.row, { gap: 10, paddingHorizontal: 4 }]}>
-              <Feather name="circle" size={12} color={colors.success} />
-              <Text style={[s.subtitle, { flex: 1 }]} numberOfLines={1}>{t("trip.from")}: {pickupIsGps ? t("trip.current_location") : pickup.name}</Text>
-            </View>
+            {mode === "destination" ? (
+              <View style={[s.row, { gap: 10, paddingHorizontal: 4 }]}>
+                <Feather name="circle" size={12} color={colors.success} />
+                <Text style={[s.subtitle, { flex: 1 }]} numberOfLines={1}>{t("trip.from")}: {pickupIsGps ? t("trip.current_location") : pickup.name}</Text>
+              </View>
+            ) : null}
             <View style={s.inputBox}>
               <Feather name="search" size={18} color={colors.primary} />
               <TextInput
@@ -159,27 +180,35 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
                 value={query}
                 onChangeText={setQuery}
                 autoFocus
-                placeholder={t(editing === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
+                placeholder={t(mode === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
                 placeholderTextColor={colors.textTertiary}
                 returnKeyType="search"
-                accessibilityLabel={t(editing === "pickup" ? "trip.search_pickup" : "trip.search_destination")}
+                accessibilityLabel={searchTitle}
               />
               {busy ? <ActivityIndicator size="small" color={colors.primary} /> : query ? (
-                <TouchableOpacity accessibilityLabel="Clear search" onPress={() => setQuery("")}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.clear_search")} onPress={() => setQuery("")}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
               ) : null}
             </View>
           </View>
           {/* Results start right under the field and scroll above the keyboard. */}
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }} contentContainerStyle={{ width: "100%", maxWidth: 640, alignSelf: "center", paddingHorizontal: 16, paddingTop: 6, paddingBottom: insets.bottom + 24 }}>
-            {editing === "pickup" && !pickupIsGps ? (
-              <TouchableOpacity accessibilityRole="button" onPress={() => { onPickup(null); closeSearch(); }} style={s.listItem}>
-                <View style={s.iconBubble}><Feather name="crosshair" size={16} color={colors.primary} /></View>
-                <Text style={[s.body, { flex: 1, color: colors.primary }]}>{t("trip.current_location")}</Text>
-              </TouchableOpacity>
+            {mode === "pickup" ? (
+              <>
+                {!pickupIsGps ? (
+                  <TouchableOpacity accessibilityRole="button" onPress={() => { onPickup(null); closeSearch(); }} style={s.listItem}>
+                    <View style={s.iconBubble}><Feather name="crosshair" size={16} color={colors.primary} /></View>
+                    <Text style={[s.body, { flex: 1, color: colors.primary }]}>{t("trip.current_location")}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity accessibilityRole="button" onPress={() => { closeSearch(); onPickPickupOnMap(); }} style={s.listItem}>
+                  <View style={s.iconBubble}><Feather name="map-pin" size={16} color={colors.primary} /></View>
+                  <Text style={[s.body, { flex: 1, color: colors.primary }]}>{t("ux.pickup_on_map")}</Text>
+                </TouchableOpacity>
+              </>
             ) : null}
-            {error ? <Text style={[s.error, { marginVertical: 8 }]}>{error}</Text> : null}
+            {error ? <Text accessibilityRole="alert" style={[s.error, { marginVertical: 8 }]}>{error}</Text> : null}
             {results.map((place, i) => (
-              <TouchableOpacity key={`${place.latitude},${place.longitude},${i}`} style={s.listItem} onPress={() => choose(place)} accessibilityRole="button">
+              <TouchableOpacity key={`${place.latitude},${place.longitude},${i}`} style={s.listItem} onPress={() => void choose(place)} accessibilityRole="button">
                 <View style={s.iconBubble}><Feather name="map-pin" size={16} color={colors.primary} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.body} numberOfLines={1}>{place.name}</Text>
@@ -187,8 +216,8 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, onRideType, 
                 </View>
               </TouchableOpacity>
             ))}
-            {!query.trim() ? [...saved, ...recent].map((place, i) => (
-              <TouchableOpacity key={`quick-${i}`} style={s.listItem} onPress={() => choose(place)} accessibilityRole="button">
+            {!query.trim() && mode !== "home" && mode !== "work" ? [...saved, ...recent].map((place, i) => (
+              <TouchableOpacity key={`quick-${i}`} style={s.listItem} onPress={() => void choose(place)} accessibilityRole="button">
                 <View style={s.iconBubble}><Feather name={"label" in place ? "star" : "clock"} size={16} color={colors.primary} /></View>
                 <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>{"label" in place ? `${(place as SavedPlace).label} · ${place.name}` : place.name}</Text>
               </TouchableOpacity>

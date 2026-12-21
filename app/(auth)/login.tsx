@@ -21,6 +21,7 @@ import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { RwandaPhoneInput } from "@/components/RwandaPhoneInput";
 import { normalizeRwandaPhone } from "@/utils/rwandaPhone";
+import { GoogleButton } from "@/components/auth/GoogleButton";
 
 export default function LoginScreen() {
   const [identifier, setIdentifier] = useState("");
@@ -128,7 +129,8 @@ export default function LoginScreen() {
         </View>
 
         <View style={s.form}>
-          {error ? <Text style={s.errorText}>{error}</Text> : null}
+          <View style={{ marginBottom: 20 }}><GoogleButton role="client" onError={setError} divider /></View>
+          {error ? <Text accessibilityRole="alert" style={s.errorText}>{error}</Text> : null}
 
           <View style={s.inputGroup}>
             <View style={s.loginTypeRow}>

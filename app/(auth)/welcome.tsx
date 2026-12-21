@@ -1,12 +1,5 @@
-import React from "react";
-import {
-  StyleSheet,
-  Text,
-  View,
-  TouchableOpacity,
-  Image,
-  Dimensions,
-} from "react-native";
+import React, { useState } from "react";
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/context/ThemeContext";
@@ -14,9 +7,8 @@ import { useT } from "@/context/I18nContext";
 import { useAuth } from "@/context/AuthContext";
 import { accountContinuation } from "@/services/accountContinuation";
 import { Alert } from "@/components/GlobalAlert";
-import { Feather } from "@expo/vector-icons";
-
-const { width } = Dimensions.get("window");
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { GoogleButton } from "@/components/auth/GoogleButton";
 
 export default function WelcomeScreen() {
   const t = useT();
@@ -35,182 +27,92 @@ export default function WelcomeScreen() {
       params: { selectedRole: role },
     } as any);
   };
+  const [googleError, setGoogleError] = useState("");
 
   const s = styles(colors, isDark);
 
   return (
-    <View
-      style={[
-        s.container,
-        { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 },
-      ]}
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={[s.container, { paddingTop: 12, paddingBottom: insets.bottom + 20 }]}
+      keyboardShouldPersistTaps="handled"
     >
       <View style={s.header}>
         <Image source={logoSource} style={s.logo} resizeMode="contain" />
-        <Text style={s.tagline}>{t("auth.tagline")}</Text>
       </View>
 
-      <Text style={s.title}>{t("auth.choose_use")}</Text>
+      <View style={s.hero}>
+        <Text accessibilityRole="header" style={s.title}>{t("ux.welcome_title")}</Text>
+        <Text style={s.subtitle}>{t("ux.welcome_sub")}</Text>
+      </View>
 
-      {isAuthenticated ? <TouchableOpacity style={s.optionCard} onPress={async () => {
+      {isAuthenticated ? <TouchableOpacity accessibilityRole="button" style={s.secondaryButton} onPress={async () => {
         try { const account = await refreshAccount(); router.replace(accountContinuation(account) as any); }
         catch (error:any) { Alert.alert(t("auth.check_failed"), error?.message || t("auth.retry_first")); }
-      }}><Text style={s.optionTitle}>{t("auth.continue_account")}</Text></TouchableOpacity> : null}
-      <View style={s.optionsContainer}>
-        {/* Passenger Option */}
-        <TouchableOpacity
-          style={s.optionCard}
-          onPress={() => handleSelectRole("passenger")}
-          activeOpacity={0.8}
-        >
-          <View style={[s.iconBg, { backgroundColor: `${colors.primary}12` }]}>
-            <Feather name="navigation" size={32} color={colors.primary} />
-          </View>
-          <View style={s.optionTextContent}>
-            <Text style={s.optionTitle}>{t("auth.rider_passenger")}</Text>
-            <Text style={s.optionDesc}>
-              {t("auth.rider_desc")}
-            </Text>
-          </View>
-          <Feather name="arrow-right" size={20} color={colors.textSecondary} />
-        </TouchableOpacity>
+      }}><Text style={s.secondaryText}>{t("auth.continue_account")}</Text></TouchableOpacity> : null}
 
-        {/* Driver Option */}
-        <TouchableOpacity
-          style={s.optionCard}
-          onPress={() => handleSelectRole("driver")}
-          activeOpacity={0.8}
-        >
-          <View style={[s.iconBg, { backgroundColor: "#10B98112" }]}>
-            <Feather name="truck" size={32} color="#10B981" />
-          </View>
-          <View style={s.optionTextContent}>
-            <Text style={s.optionTitle}>{t("auth.moto_driver")}</Text>
-            <Text style={s.optionDesc}>
-              {t("auth.driver_desc")}
-            </Text>
-          </View>
-          <Feather name="arrow-right" size={20} color={colors.textSecondary} />
+      <View style={s.actions}>
+        <TouchableOpacity accessibilityRole="button" style={s.primaryButton} onPress={() => handleSelectRole("passenger")} activeOpacity={0.85}>
+          <Feather name="navigation" size={20} color="#fff" />
+          <Text style={s.primaryText}>{t("ux.get_ride")}</Text>
+        </TouchableOpacity>
+        <GoogleButton role="client" onError={setGoogleError} />
+        {googleError ? <Text accessibilityRole="alert" style={s.error}>{googleError}</Text> : null}
+        <TouchableOpacity accessibilityRole="button" style={s.secondaryButton} onPress={() => router.push("/(auth)/login")}>
+          <Text style={s.secondaryText}>{t("ux.have_account_login")}</Text>
         </TouchableOpacity>
       </View>
+
+      <TouchableOpacity accessibilityRole="button" style={s.driverCard} onPress={() => handleSelectRole("driver")} activeOpacity={0.85}>
+        <View style={[s.iconBg, { backgroundColor: `${colors.success}18` }]}>
+          <MaterialCommunityIcons name="motorbike" size={26} color={colors.success} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.driverTitle}>{t("ux.drive_title")}</Text>
+          <Text style={s.driverDesc}>{t("ux.drive_sub")}</Text>
+        </View>
+        <Feather name="chevron-right" size={20} color={colors.textSecondary} />
+      </TouchableOpacity>
 
       <View style={s.footer}>
-        <View style={{ alignItems: "center", gap: 12 }}>
-          <TouchableOpacity
-            onPress={() => router.push("/(auth)/onboarding" as any)}
-          >
-            <Text style={s.loginLink}>{t("auth.how_it_works")}</Text>
+        <TouchableOpacity onPress={() => router.push("/(auth)/onboarding" as any)}>
+          <Text style={s.link}>{t("auth.how_it_works")}</Text>
+        </TouchableOpacity>
+        <View style={{ flexDirection: "row", gap: 18 }}>
+          <TouchableOpacity onPress={() => router.push("/info/privacy" as any)}>
+            <Text style={s.footerText}>{t("auth.privacy")}</Text>
           </TouchableOpacity>
-          <View style={{ flexDirection: "row" }}>
-            <Text style={s.footerText}>{t("auth.have_account")} </Text>
-            <TouchableOpacity onPress={() => router.push("/(auth)/login")}>
-              <Text style={s.loginLink}>{t("auth.log_in")}</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={{ flexDirection: "row", gap: 18 }}>
-            <TouchableOpacity
-              onPress={() => router.push("/info/privacy" as any)}
-            >
-              <Text style={s.footerText}>{t("auth.privacy")}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/info/terms" as any)}>
-              <Text style={s.footerText}>{t("auth.terms")}</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity onPress={() => router.push("/info/terms" as any)}>
+            <Text style={s.footerText}>{t("auth.terms")}</Text>
+          </TouchableOpacity>
         </View>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = (colors: any, isDark: boolean) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-      paddingHorizontal: 24,
-      justifyContent: "space-between",
+    container: { flexGrow: 1, paddingHorizontal: 24, gap: 20, maxWidth: 520, width: "100%", alignSelf: "center" },
+    header: { alignItems: "center", marginTop: 8 },
+    logo: { width: 170, height: 64 },
+    hero: { gap: 8, marginTop: 8 },
+    title: { fontSize: 28, lineHeight: 34, fontFamily: "Inter_700Bold", color: colors.textPrimary, textAlign: "center" },
+    subtitle: { fontSize: 16, lineHeight: 23, fontFamily: "Inter_400Regular", color: colors.textSecondary, textAlign: "center" },
+    actions: { gap: 12, marginTop: 8 },
+    primaryButton: { minHeight: 56, borderRadius: 14, backgroundColor: colors.primary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+    primaryText: { color: "#fff", fontSize: 17, fontFamily: "Inter_700Bold" },
+    secondaryButton: { minHeight: 52, borderRadius: 14, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
+    secondaryText: { color: colors.primary, fontSize: 15, fontFamily: "Inter_600SemiBold", textAlign: "center" },
+    error: { color: colors.error, fontFamily: "Inter_500Medium", textAlign: "center" },
+    driverCard: {
+      flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: colors.backgroundCard, borderRadius: 16, padding: 16,
+      borderWidth: 1, borderColor: colors.border, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.2 : 0.05, shadowRadius: 8, elevation: 2,
     },
-    header: {
-      alignItems: "center",
-      marginTop: 40,
-    },
-    logo: {
-      width: 180,
-      height: 70,
-    },
-    tagline: {
-      fontSize: 14,
-      fontFamily: "Inter_500Medium",
-      color: colors.primary,
-      marginTop: 4,
-      letterSpacing: 1,
-      textTransform: "uppercase",
-    },
-    title: {
-      fontSize: 22,
-      fontFamily: "Inter_700Bold",
-      color: colors.textPrimary,
-      textAlign: "center",
-      marginVertical: 20,
-    },
-    optionsContainer: {
-      gap: 16,
-      flex: 1,
-      justifyContent: "center",
-    },
-    optionCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      backgroundColor: colors.backgroundCard,
-      borderRadius: 16,
-      padding: 20,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: isDark ? 0.2 : 0.05,
-      shadowRadius: 8,
-      elevation: 2,
-    },
-    iconBg: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      alignItems: "center",
-      justifyContent: "center",
-      marginRight: 16,
-    },
-    optionTextContent: {
-      flex: 1,
-      marginRight: 8,
-    },
-    optionTitle: {
-      fontSize: 18,
-      fontFamily: "Inter_700Bold",
-      color: colors.textPrimary,
-      marginBottom: 4,
-    },
-    optionDesc: {
-      fontSize: 13,
-      fontFamily: "Inter_400Regular",
-      color: colors.textSecondary,
-      lineHeight: 18,
-    },
-    footer: {
-      flexDirection: "row",
-      justifyContent: "center",
-      alignItems: "center",
-      marginTop: 20,
-    },
-    footerText: {
-      fontSize: 14,
-      fontFamily: "Inter_400Regular",
-      color: colors.textSecondary,
-    },
-    loginLink: {
-      fontSize: 14,
-      fontFamily: "Inter_600SemiBold",
-      color: colors.primary,
-    },
+    iconBg: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+    driverTitle: { fontSize: 16, fontFamily: "Inter_700Bold", color: colors.textPrimary },
+    driverDesc: { fontSize: 13, lineHeight: 18, fontFamily: "Inter_400Regular", color: colors.textSecondary, marginTop: 2 },
+    footer: { alignItems: "center", gap: 12, marginTop: "auto", paddingTop: 8 },
+    footerText: { fontSize: 14, fontFamily: "Inter_400Regular", color: colors.textSecondary },
+    link: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: colors.primary },
   });

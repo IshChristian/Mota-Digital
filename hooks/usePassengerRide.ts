@@ -28,6 +28,9 @@ export type RideView = {
   parcel?: { recipientName: string; recipientPhone?: string; description?: string; size?: string };
   requestedAt?: string;
   passengerRating?: number;
+  /** Who cancelled (an id, or the populated user): tells a driver's cancellation from the passenger's own. */
+  cancelledBy?: string | { _id: string };
+  cancellationReason?: string;
 };
 
 export type CounterOfferEvent = { rideId: string; offerId: string; amount: number; driver: { firstName: string; rating?: number; plate?: string; vehicleType?: string; distanceKm?: number | null } };

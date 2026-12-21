@@ -24,6 +24,10 @@ export type Language = 'en' | 'rw' | 'fr' | 'sw';
 
 type I18nContextType = {
   language: Language;
+  /** False until the person has picked a language once (first launch shows the picker first). */
+  languageChosen: boolean;
+  /** True once the saved choice has been read, so screens don't flash the picker. */
+  languageLoaded: boolean;
   setLanguage: (lang: Language) => Promise<void>;
   t: (key: string, params?: Record<string, string>) => string;
 };
@@ -51,6 +55,7 @@ export const translate = (key: string, params?: Record<string, string>) => trans
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>('en');
   const [isLoaded, setIsLoaded] = useState(false);
+  const [languageChosen, setLanguageChosen] = useState(false);
 
   useEffect(() => {
     async function loadLang() {
@@ -58,6 +63,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         const stored = await AsyncStorage.getItem('app_language');
         if (stored && ['en', 'rw', 'fr', 'sw'].includes(stored)) {
           setLanguageState(stored as Language);
+          setLanguageChosen(true);
         }
       } catch (e) {
         // ignore
@@ -70,6 +76,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const setLanguage = async (lang: Language) => {
     setLanguageState(lang);
+    setLanguageChosen(true);
     await AsyncStorage.setItem('app_language', lang);
   };
 
@@ -77,7 +84,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const t = (key: string, params?: Record<string, string>) => translateIn(language, key, params);
 
   return (
-    <I18nContext.Provider value={{ language, setLanguage, t }}>
+    <I18nContext.Provider value={{ language, languageChosen, languageLoaded: isLoaded, setLanguage, t }}>
       {children}
     </I18nContext.Provider>
   );

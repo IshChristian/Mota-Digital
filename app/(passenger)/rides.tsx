@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import {
-  StyleSheet, Text, View, RefreshControl, TouchableOpacity, FlatList,
+  ActivityIndicator, StyleSheet, Text, View, RefreshControl, TouchableOpacity, FlatList,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
@@ -9,12 +9,13 @@ import { useT } from "@/context/I18nContext";
 import { ridesApi } from "@/services/api";
 import { useRouter } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { rideStatusKey, rideStatusTone } from "@/utils/rideStatus";
 
 type RideHistoryItem = {
   id?: string;
   _id?: string;
-  pickup: string | { name?: string; address?: string };
-  destination: string | { name?: string; address?: string };
+  pickup: string | { name?: string; address?: string; latitude?: number; longitude?: number };
+  destination: string | { name?: string; address?: string; latitude?: number; longitude?: number };
   fare: number;
   status?: string;
   rideStatus?: string;
@@ -25,11 +26,6 @@ type RideHistoryItem = {
   offeredFare?: number;
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  completed: "#10B981",
-  cancelled: "#EF4444",
-  in_progress: "#F59E0B",
-};
 
 export default function PassengerRidesScreen() {
   const router = useRouter();
@@ -37,17 +33,19 @@ export default function PassengerRidesScreen() {
   const t = useT();
   const [activeTab, setActiveTab] = useState<"all" | "completed" | "cancelled">("all");
 
-  const { data: rides = [], isLoading, refetch } = useQuery({
+  // A failed load shows an error with Retry, never an empty "No rides yet".
+  const { data: rides = [], isLoading, isError, isRefetching, refetch } = useQuery({
     queryKey: ["passenger_rides"],
     queryFn: async () => {
-      try {
-        const res = await ridesApi.getMyRides();
-        return res.data?.rides || res.data?.data?.rides || [];
-      } catch {
-        return [];
-      }
+      const res = await ridesApi.getMyRides();
+      return res.data?.rides || res.data?.data?.rides || [];
     },
   });
+  const bookAgain = (item: RideHistoryItem) => {
+    const to = typeof item.destination === "object" ? item.destination : null;
+    if (to?.latitude == null || to?.longitude == null) return;
+    router.push({ pathname: "/(passenger)", params: { toName: to.name || to.address || "", toLat: String(to.latitude), toLng: String(to.longitude) } } as any);
+  };
 
   const filteredRides = activeTab === "all"
     ? rides
@@ -57,21 +55,23 @@ export default function PassengerRidesScreen() {
 
   const renderRide = ({ item }: { item: RideHistoryItem }) => {
     const status = item.rideStatus || item.status || "requested";
-    const statusColor = STATUS_COLORS[status] || "#64748B";
+    const tone = rideStatusTone(status);
+    const statusColor = tone === "success" ? colors.success : tone === "error" ? colors.error : "#B45309";
+    const canRebook = typeof item.destination === "object" && item.destination?.latitude != null && ["completed", "cancelled", "expired"].includes(status);
     const pickup = typeof item.pickup === "string" ? item.pickup : item.pickup?.name || item.pickup?.address || t("myrides.pickup_location");
     const destination = typeof item.destination === "string" ? item.destination : item.destination?.name || item.destination?.address || t("myrides.destination");
     const driverName = item.driverName || [item.driverId?.firstName, item.driverId?.lastName].filter(Boolean).join(" ") || t("myrides.not_assigned");
     const fare = Number(item.fare ?? item.offeredFare ?? 0);
-    return <TouchableOpacity style={s.rideCard} onPress={() => router.push({ pathname: "/(passenger)/ride-details/[id]", params: { id: item._id || item.id || "" } } as any)}>
+    return <TouchableOpacity accessibilityRole="button" style={s.rideCard} onPress={() => router.push({ pathname: "/(passenger)/ride-details/[id]", params: { id: item._id || item.id || "" } } as any)}>
       <View style={s.rideHeader}>
         <View style={[s.statusBadge, { backgroundColor: `${statusColor}20` }]}> 
           <View style={[s.statusDot, { backgroundColor: statusColor }]} />
           <Text style={[s.statusText, { color: statusColor }]}> 
-            {status.replaceAll("_", " ").toUpperCase()}
+            {t(rideStatusKey(status))}
           </Text>
         </View>
         <Text style={s.rideDate}>
-          {new Date(item.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+          {new Date(item.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
         </Text>
       </View>
 
@@ -95,7 +95,13 @@ export default function PassengerRidesScreen() {
         <Text style={s.fareText}>{fare.toLocaleString()} RWF</Text>
       </View>
 
-      {item.passengerRating && (
+      {canRebook ? (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("ux.book_again")}: ${destination}`} onPress={() => bookAgain(item)} style={s.rebook}>
+          <Feather name="repeat" size={15} color={colors.primary} />
+          <Text style={s.rebookText}>{t("ux.book_again")}</Text>
+        </TouchableOpacity>
+      ) : null}
+      {!!item.passengerRating && (
         <View style={s.ratingRow}>
           {[1, 2, 3, 4, 5].map((star) => (
             <Feather
@@ -124,6 +130,8 @@ export default function PassengerRidesScreen() {
         {tabs.map((tab) => (
           <TouchableOpacity
             key={tab.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === tab.key }}
             style={[s.tab, activeTab === tab.key && s.tabActive]}
             onPress={() => setActiveTab(tab.key)}
           >
@@ -136,15 +144,26 @@ export default function PassengerRidesScreen() {
         data={filteredRides}
         keyExtractor={(item: RideHistoryItem, index) => item._id || item.id || `ride-${index}`}
         renderItem={renderRide}
-        refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.primary} />}
         contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
-          <View style={s.emptyState}>
-            <Feather name="map" size={48} color={colors.border} />
-            <Text style={s.emptyTitle}>{t("myrides.empty")}</Text>
-            <Text style={s.emptySubtitle}>{t("myrides.empty_body")}</Text>
-          </View>
+          isLoading ? (
+            <ActivityIndicator style={{ marginTop: 60 }} color={colors.primary} />
+          ) : isError ? (
+            <View style={s.emptyState}>
+              <Feather name="wifi-off" size={44} color={colors.textSecondary} />
+              <Text style={s.emptyTitle}>{t("ux.history_failed")}</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={() => void refetch()} style={s.retryBtn}><Text style={s.retryText}>{t("drive.retry")}</Text></TouchableOpacity>
+            </View>
+          ) : (
+            <View style={s.emptyState}>
+              <Feather name="map" size={48} color={colors.border} />
+              <Text style={s.emptyTitle}>{t("myrides.empty")}</Text>
+              <Text style={s.emptySubtitle}>{t("myrides.empty_body")}</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.replace("/(passenger)" as any)} style={s.retryBtn}><Text style={s.retryText}>{t("ux.book_first_ride")}</Text></TouchableOpacity>
+            </View>
+          )
         }
       />
     </View>
@@ -180,6 +199,10 @@ const styles = (colors: any, isDark: boolean) => StyleSheet.create({
   fareText: { fontSize: 16, fontFamily: "Inter_700Bold", color: colors.textPrimary },
 
   ratingRow: { flexDirection: "row", gap: 4, marginTop: 8 },
+  rebook: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 12, minHeight: 42, borderRadius: 12, borderWidth: 1, borderColor: colors.primary },
+  rebookText: { color: colors.primary, fontFamily: "Inter_700Bold", fontSize: 14 },
+  retryBtn: { marginTop: 16, minHeight: 46, paddingHorizontal: 22, borderRadius: 14, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  retryText: { color: "#fff", fontFamily: "Inter_700Bold" },
 
   emptyState: { alignItems: "center", paddingTop: 60 },
   emptyTitle: { fontSize: 18, fontFamily: "Inter_700Bold", color: colors.textPrimary, marginTop: 16 },

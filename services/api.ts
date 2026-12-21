@@ -77,6 +77,9 @@ export const authApi = {
   register: (data: any) => api.post("/auth/register", data),
   recoverRegistration: (data: { phone: string; password: string }) => api.post("/auth/recover-registration", data),
   login: (data: any) => api.post("/auth/login", data),
+  /** Google sign-in: a known account signs in; a new person gets { needsProfile, profile } until a phone is sent. */
+  google: (data: { idToken: string; phone?: string; role?: "client" | "driver"; firstName?: string; lastName?: string; referralCode?: string }) =>
+    api.post("/auth/google", data),
   verifyOtp: (data: any) => api.post("/auth/verify-otp", data),
   resendOtp: (data: any) => api.post("/auth/resend-otp", data),
   // Free SMS fallback: the user sends "MOTA verify <code>" to MOTA's WhatsApp number.

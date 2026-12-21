@@ -16,16 +16,24 @@ import { normalizeRwandaPhone } from "@/utils/rwandaPhone";
 import { PromoCodeInput } from "@/components/payments/PromoCodeInput";
 import type { PromoPreview } from "@/services/api";
 
-type Props = { ride: RideView; momoAvailable: boolean; onChanged: () => void; onCancel: () => void; onSos: () => void };
+type Props = {
+  ride: RideView;
+  momoAvailable: boolean;
+  /** Minutes until the driver reaches the pickup, from the same road route the map shows. */
+  etaMin?: number | null;
+  onChanged: () => void;
+  onCancel: () => void;
+  onSos: () => void;
+};
 
 const STEPS: Array<[string, string[]]> = [
-  ["Driver accepted", ["approaching", "accepted", "arrived", "start_requested", "in_progress", "stop_requested", "awaiting_payment"]],
-  ["At pickup", ["arrived", "start_requested", "in_progress", "stop_requested", "awaiting_payment"]],
-  ["On the way", ["in_progress", "stop_requested", "awaiting_payment"]],
-  ["Arrived", ["awaiting_payment"]],
+  ["ux.step_accepted", ["approaching", "accepted", "arrived", "start_requested", "in_progress", "stop_requested", "awaiting_payment"]],
+  ["ux.step_pickup", ["arrived", "start_requested", "in_progress", "stop_requested", "awaiting_payment"]],
+  ["ux.step_on_way", ["in_progress", "stop_requested", "awaiting_payment"]],
+  ["ux.step_arrived", ["awaiting_payment"]],
 ];
 
-export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: Props) {
+export function TripPanel({ ride, momoAvailable, etaMin: routeEtaMin, onChanged, onCancel, onSos }: Props) {
   const { colors } = useTheme();
   const t = useT();
   const s = rideStyles(colors);
@@ -57,12 +65,15 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     try { await fn(); onChanged(); }
-    catch (e) { Alert.alert("Couldn't complete that", getApiErrorMessage(e)); }
+    catch (e) { Alert.alert(t("ux.action_failed"), getApiErrorMessage(e)); }
     finally { setBusy(null); }
   };
 
+  // One arrival time everywhere: the map's road route when it is known, else a straight-line guess.
   const etaMin = (() => {
-    if (!d?.lastLocation || !["approaching", "accepted"].includes(status)) return null;
+    if (!["approaching", "accepted"].includes(status)) return null;
+    if (routeEtaMin != null) return Math.max(1, routeEtaMin);
+    if (!d?.lastLocation) return null;
     const km = haversineKm(d.lastLocation, ride.pickup) * 1.3;
     return Math.max(1, Math.round((km / (ride.vehicleType === "car" ? 20 : 25)) * 60));
   })();
@@ -77,7 +88,7 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
   const call = () => act("call", async () => {
     const res = await ridesApi.call(ride._id);
     if (res.data.data.mode === "direct" && res.data.data.phone) await callNumber(res.data.data.phone);
-    else Alert.alert("Connecting your call", res.data.data.message || "Answer the incoming MOTA call.");
+    else Alert.alert(t("drive.connecting_call"), res.data.data.message || t("drive.answer_call"));
   });
   const share = () => act("share", async () => {
     const res = await ridesApi.share(ride._id);
@@ -91,7 +102,7 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
           <Text accessibilityLiveRegion="polite" style={s.title}>{headline}</Text>
           <Text style={s.subtitle}>
             {etaMin ? `${t("trip.min_away", { min: String(etaMin) })} · ` : ""}{ride.destination.name}
-            {!locationFresh && preStart ? " · waiting for driver GPS" : ""}
+            {!locationFresh && preStart ? ` · ${t("ux.waiting_driver_gps")}` : ""}
           </Text>
         </View>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("trip.sos")} onPress={onSos} style={{ backgroundColor: colors.error, borderRadius: 22, paddingHorizontal: 14, height: 44, justifyContent: "center" }}>
@@ -103,11 +114,11 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
         <View style={[s.card, s.row]}>
           {d.avatarUrl ? <Image source={{ uri: d.avatarUrl }} style={{ width: 56, height: 56, borderRadius: 28 }} accessibilityIgnoresInvertColors /> : <View style={[s.iconBubble, { width: 56, height: 56, borderRadius: 28 }]}><Feather name="user" size={24} color={colors.primary} /></View>}
           <View style={{ flex: 1 }}>
-            <Text style={s.body}>{d.firstName} · ★ {d.rating?.toFixed(1) ?? "—"} <Text style={s.subtitle}>({d.totalRides ?? 0} trips)</Text></Text>
+            <Text style={s.body}>{d.firstName} · ★ {d.rating?.toFixed(1) ?? "—"} <Text style={s.subtitle}>({t("ux.trips_count", { count: String(d.totalRides ?? 0) })})</Text></Text>
             <Text style={s.subtitle}>{[d.vehicleColor, d.vehicleMake].filter(Boolean).join(" ") || (ride.vehicleType === "car" ? t("trip.car") : t("trip.moto"))}</Text>
           </View>
           <View style={{ backgroundColor: colors.textPrimary, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}>
-            <Text accessibilityLabel={`Plate ${d.plate}`} style={{ color: colors.background, fontFamily: "Inter_700Bold", letterSpacing: 1 }}>{d.plate || "—"}</Text>
+            <Text accessibilityLabel={t("ux.plate_label", { plate: d.plate || "" })} style={{ color: colors.background, fontFamily: "Inter_700Bold", letterSpacing: 1 }}>{d.plate || "—"}</Text>
           </View>
         </View>
       ) : null}
@@ -135,10 +146,11 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
       <View style={[s.row, { gap: 6 }]}>
         {STEPS.map(([label, states]) => {
           const done = states.includes(status);
-          return <View key={label} style={{ flex: 1, gap: 4 }}><View style={{ height: 4, borderRadius: 2, backgroundColor: done ? colors.primary : colors.border }} /><Text style={[s.subtitle, { fontSize: 11 }, done && { color: colors.textPrimary }]}>{label}</Text></View>;
+          return <View key={label} style={{ flex: 1, gap: 4 }}><View style={{ height: 4, borderRadius: 2, backgroundColor: done ? colors.primary : colors.border }} /><Text style={[s.subtitle, { fontSize: 11 }, done && { color: colors.textPrimary }]}>{t(label)}</Text></View>;
         })}
       </View>
 
+      {status === "start_requested" ? <Text style={s.subtitle}>{t("ux.confirm_start_help")}</Text> : null}
       {status === "start_requested" ? (
         <TouchableOpacity accessibilityRole="button" disabled={!!busy} onPress={() => act("start", () => ridesApi.confirmStart(ride._id))} style={s.primaryBtn}>
           {busy === "start" ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>{t("trip.confirm_start")}</Text>}
@@ -146,6 +158,7 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
       ) : null}
       {status === "stop_requested" ? (
         <View style={{ gap: 8 }}>
+          <Text style={s.subtitle}>{t("ux.confirm_arrival_help")}</Text>
           {/* Wallet rides are charged at "Confirm arrival", so their promo box sits here. */}
           {ride.paymentMethod === "wallet" ? <PromoCodeInput key={promoKey} appliesTo="ride" rideId={ride._id} disabled={!!busy} onChange={setPromo} /> : null}
           <TouchableOpacity accessibilityRole="button" disabled={!!busy} onPress={() => act("stop", withPromo(() => ridesApi.confirmStop(ride._id, ride.paymentMethod === "wallet" ? promo?.code : undefined)))} style={s.primaryBtn}>
@@ -155,7 +168,7 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
       ) : null}
       {status === "awaiting_payment" ? (
         ride.paymentStatus === "successful" ? (
-          <View style={[s.card, s.row]}><Feather name="check-circle" size={18} color={colors.success} /><Text style={[s.body, { flex: 1 }]}>Payment received. Your driver is finishing the trip.</Text></View>
+          <View style={[s.card, s.row]}><Feather name="check-circle" size={18} color={colors.success} /><Text style={[s.body, { flex: 1 }]}>{t("ux.payment_received_finishing")}</Text></View>
         ) : ride.paymentMethod === "cash" ? (
           <View style={s.card}><Text style={s.body}>{t("trip.pay_cash", { amount: ride.fare.toLocaleString() })}</Text></View>
         ) : ride.paymentMethod === "momo" && momoAvailable ? (
@@ -169,7 +182,7 @@ export function TripPanel({ ride, momoAvailable, onChanged, onCancel, onSos }: P
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={s.card}><Text style={s.body}>{ride.paymentMethod === "wallet" ? "Your wallet payment didn't go through. Top up your wallet, or pay the driver in cash." : t("trip.pay_cash", { amount: ride.fare.toLocaleString() })}</Text></View>
+          <View style={s.card}><Text style={s.body}>{ride.paymentMethod === "wallet" ? t("ux.wallet_payment_failed") : t("trip.pay_cash", { amount: ride.fare.toLocaleString() })}</Text></View>
         )
       ) : null}
 
