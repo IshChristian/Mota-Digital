@@ -3,6 +3,7 @@ import { Feather } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
 import { useT } from "@/context/I18nContext";
 import { rideStyles } from "./rideStyles";
+import { FindDriverHelp } from "./FindDriverHelp";
 
 export type RetryReason = "expired" | "driver_cancelled";
 
@@ -49,6 +50,7 @@ export function RetryPanel({ reason, destinationName, fare, maxFare, busy, error
           <Text style={reason === "expired" && canRaise ? s.secondaryText : s.primaryText}>{t("ux.try_again_same", { fare: fare.toLocaleString() })}</Text>
         )}
       </TouchableOpacity>
+      <FindDriverHelp />
       <View style={s.row}>
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={onChange} style={[s.secondaryBtn, { flex: 1 }]}><Text style={s.secondaryText}>{t("ux.change_trip")}</Text></TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={onClose} style={[s.secondaryBtn, { flex: 1 }]}><Text style={s.secondaryText}>{t("ux.close")}</Text></TouchableOpacity>

@@ -461,6 +461,19 @@ export const realtimeApi = {
   }) => api.post("/realtime/location", data),
   getNearbyDrivers: (lat: number, lng: number, radius = 3, vehicleType?: VehicleType) =>
     api.get("/realtime/nearby-drivers", { params: { lat, lng, radius, vehicleType } }),
+  /** What a passenger sees on tapping a vehicle on the map: the vehicle and its rating, nothing about the driver. */
+  getNearbyVehicle: (driverId: string) => api.get<{ data: NearbyVehicle }>(`/realtime/nearby-drivers/${encodeURIComponent(driverId)}/vehicle`),
+};
+
+export type NearbyVehicle = {
+  vehicleType: "car" | "moto" | null;
+  category: "private" | "public" | null;
+  powertrain: "electric" | "diesel" | "petrol" | null;
+  name: string | null;
+  color: string | null;
+  rating: number | null;
+  ratingCount: number;
+  trips: number;
 };
 
 export const productionApi = {

@@ -6,6 +6,7 @@ import { useT } from "@/context/I18nContext";
 import { ridesApi, getApiErrorMessage } from "@/services/api";
 import type { CounterOfferEvent, RideView } from "@/hooks/usePassengerRide";
 import { rideStyles } from "./rideStyles";
+import { FindDriverHelp } from "./FindDriverHelp";
 
 type Props = {
   ride: RideView;
@@ -91,6 +92,8 @@ export function SearchingPanel({ ride, notifiedDrivers, offers, onNotified, onDi
           </View>
         </View>
       ) : null}
+
+      <FindDriverHelp />
 
       {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
       <TouchableOpacity accessibilityRole="button" onPress={onCancel} style={s.secondaryBtn}><Text style={s.secondaryText}>{t("trip.cancel_request")}</Text></TouchableOpacity>

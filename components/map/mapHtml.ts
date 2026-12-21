@@ -6,7 +6,7 @@
 // `fitKey` changes, so the user can pan and zoom freely in between.
 //
 // The page answers with {type:"ready"}, {type:"coordinate", latitude, longitude}
-// (tap on the map), {type:"marker", id} (tap on a request marker) and {type:"error"}.
+// (tap on the map), {type:"marker", id} (tap on a request marker, or "driver:<id>" on a tappable vehicle) and {type:"error"}.
 //
 // Markers are plain HTML so Leaflet (OpenStreetMap) and Google draw them identically.
 
@@ -22,6 +22,8 @@ const CSS = `html,body,#map{height:100%;margin:0;background:#e5e7eb;font-family:
 .drv{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;box-sizing:border-box}
 .drv.hl{width:38px;height:38px;box-shadow:0 0 0 7px rgba(132,204,22,.35),0 2px 8px rgba(0,0,0,.35)}
 .drv svg{display:block;transition:transform .8s linear}
+.drv.v{width:34px;height:34px;border-radius:11px;cursor:pointer;transition:transform .2s}
+.drv.v.sel{transform:scale(1.25);box-shadow:0 0 0 5px rgba(230,57,70,.45),0 2px 8px rgba(0,0,0,.35)}
 .tag{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:4px;background:#111827;color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:7px;white-space:nowrap}
 .pin{display:flex;flex-direction:column;align-items:center}
 .pin .h{width:32px;height:32px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;box-sizing:border-box}
@@ -37,6 +39,9 @@ const ICONS = {
   arrow: `<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 2l7 18-7-4-7 4z" fill="#fff"/></svg>`,
   person: `<svg viewBox="0 0 24 24" width="16" height="16" fill="#fff"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z"/></svg>`,
   dot: `<svg viewBox="0 0 24 24" width="12" height="12"><circle cx="12" cy="12" r="8" fill="#fff"/></svg>`,
+  // Material Design "motorbike" and "car" shapes, so riders can tell vehicles apart at a glance.
+  moto: `<svg viewBox="0 0 24 24" width="18" height="18" fill="#fff"><path d="M5 11.5A3.5 3.5 0 1 0 8.5 15 3.5 3.5 0 0 0 5 11.5m0 5.5a2 2 0 1 1 2-2 2 2 0 0 1-2 2m14-5.5a3.5 3.5 0 1 0 3.5 3.5 3.5 3.5 0 0 0-3.5-3.5m0 5.5a2 2 0 1 1 2-2 2 2 0 0 1-2 2M16.35 6H13v2h2.5l1.55 2.6-3.82 1.4-1.85-2.3c-.4-.47-1.05-.7-1.68-.7H6v2h3.6l2.5 3H15l2.85-1 .62 1.03A4.5 4.5 0 0 1 19 10.5a4.43 4.43 0 0 1 .85.08z"/></svg>`,
+  car: `<svg viewBox="0 0 24 24" width="18" height="18" fill="#fff"><path d="M5 11l1.5-4.5h11L19 11m-1.5 5a1.5 1.5 0 0 1-1.5-1.5 1.5 1.5 0 0 1 1.5-1.5 1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 1-1.5 1.5m-11 0A1.5 1.5 0 0 1 5 14.5 1.5 1.5 0 0 1 6.5 13 1.5 1.5 0 0 1 8 14.5 1.5 1.5 0 0 1 6.5 16M18.92 6c-.2-.58-.76-1-1.42-1h-11c-.66 0-1.22.42-1.42 1L3 12v8a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h12v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-8z"/></svg>`,
   flag: `<svg viewBox="0 0 24 24" width="15" height="15" fill="#fff"><path d="M5 3h2v18H5zM8 4h11l-3 4 3 4H8z"/></svg>`,
 };
 
@@ -49,7 +54,9 @@ function num(v){v=Number(v);return isFinite(v)?v:null;}
 function ok(p){return p&&num(p.latitude)!==null&&num(p.longitude)!==null;}
 function html(kind,o){
  if(kind==='me')return '<div class="c"><div class="me"><i></i><b></b></div></div>';
- if(kind==='driver'){var h=num(o.heading);return '<div class="c"><div class="drv'+(o.highlight?' hl':'')+'" style="background:'+esc(o.color||'#111827')+'">'+(h===null?ICON.dot:'<div style="transform:rotate('+h+'deg)">'+ICON.arrow+'</div>')+'</div>'+(o.label?'<div class="tag">'+esc(o.label)+'</div>':'')+'</div>';}
+ if(kind==='driver'){var h=num(o.heading),v=o.vehicle==='car'||o.vehicle==='moto'?o.vehicle:null;
+  if(v&&!o.highlight)return '<div class="c"><div class="drv v'+(o.selected?' sel':'')+'" style="background:'+esc(o.color||(v==='car'?'#2563eb':'#111827'))+'">'+ICON[v]+'</div>'+(o.label?'<div class="tag">'+esc(o.label)+'</div>':'')+'</div>';
+  return '<div class="c"><div class="drv'+(o.highlight?' hl':'')+'" style="background:'+esc(o.color||'#111827')+'">'+(h===null?ICON.dot:'<div style="transform:rotate('+h+'deg)">'+ICON.arrow+'</div>')+'</div>'+(o.label?'<div class="tag">'+esc(o.label)+'</div>':'')+'</div>';}
  if(kind==='pickup'||kind==='dest')return '<div class="b"><div class="pin">'+(o.label?'<div class="lbl">'+esc(o.label)+'</div>':'')+'<div class="h" style="background:'+(kind==='pickup'?'#16a34a':'#E63946')+'">'+(kind==='pickup'?ICON.person:ICON.flag)+'</div><div class="s"></div></div></div>';
  return '<div class="b"><div class="req'+(o.selected?' sel':'')+'"><div class="h">'+ICON.person+esc(o.label||'')+'</div><div class="t"></div></div></div>';
 }
@@ -78,7 +85,7 @@ function render(d){
  (d.points||[]).forEach(function(p,i){if(ok(p))list.push({key:'p:'+(p.id||i),id:p.id||String(i),lat:+p.latitude,lng:+p.longitude,html:html('point',p),z:p.selected?900:650});});
  if(ok(d.pickup))list.push({key:'pickup',lat:+d.pickup.latitude,lng:+d.pickup.longitude,html:html('pickup',d.pickup),z:600});
  if(ok(d.destination))list.push({key:'dest',lat:+d.destination.latitude,lng:+d.destination.longitude,html:html('dest',d.destination),z:600});
- (d.drivers||[]).forEach(function(p,i){if(ok(p))list.push({key:'d:'+(p.id||i),lat:+p.latitude,lng:+p.longitude,html:html('driver',p),z:p.highlight?800:700});});
+ (d.drivers||[]).forEach(function(p,i){if(ok(p))list.push({key:'d:'+(p.id||i)+(p.tappable?':t':''),id:p.tappable?'driver:'+(p.id||i):null,lat:+p.latitude,lng:+p.longitude,html:html('driver',p),z:p.highlight?800:700});});
  if(ok(d.me))list.push({key:'me',lat:+d.me.latitude,lng:+d.me.longitude,html:html('me',d.me),z:1000});
  sync(list);
  A.route((d.route||[]).filter(ok).map(function(p){return[+p.latitude,+p.longitude];}),d.routeColor||'#84cc16');

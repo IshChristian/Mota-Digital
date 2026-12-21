@@ -24,6 +24,7 @@ import { SearchingPanel } from "@/components/passenger/ride/SearchingPanel";
 import { TripPanel } from "@/components/passenger/ride/TripPanel";
 import { CancelSheet, RatingSheet, SosSheet } from "@/components/passenger/ride/RideModals";
 import { RetryPanel, type RetryReason } from "@/components/passenger/ride/RetryPanel";
+import { VehicleCard } from "@/components/passenger/ride/VehicleCard";
 
 const KIGALI = { latitude: -1.9536, longitude: 30.0606 };
 type Point = { latitude: number; longitude: number };
@@ -115,14 +116,16 @@ export default function PassengerHomeScreen() {
 
   // ─── Nearby drivers while planning (coarse positions from the server) ──────
   // ─── Available drivers around the pickup, refreshed every few seconds so they're seen moving ──
-  const [nearby, setNearby] = useState<Array<Point & { id: string; heading?: number | null }>>([]);
+  const [nearby, setNearby] = useState<Array<Point & { id: string; heading?: number | null; vehicle?: "car" | "moto" | null }>>([]);
+  // The vehicle a passenger tapped on the map (its driver's id), shown in a small card.
+  const [vehicleId, setVehicleId] = useState<string | null>(null);
   const nearKey = `${pickup.latitude.toFixed(3)},${pickup.longitude.toFixed(3)}`;
   const searchingDrivers = !ride || ride.rideStatus === "searching" || ride.rideStatus === "requested";
   useEffect(() => {
     if (!searchingDrivers || (!gps && !pickupOverride)) { setNearby([]); return; }
     let active = true;
     const load = () => realtimeApi.getNearbyDrivers(pickup.latitude, pickup.longitude, 5)
-      .then((res) => active && setNearby((res.data?.data || []).map((d: any, i: number) => ({ id: String(d.id ?? i), latitude: Number(d.latitude), longitude: Number(d.longitude), heading: d.heading ?? null }))))
+      .then((res) => active && setNearby((res.data?.data || []).map((d: any, i: number) => ({ id: String(d.id ?? i), latitude: Number(d.latitude), longitude: Number(d.longitude), heading: d.heading ?? null, vehicle: d.vehicleType === "car" || d.vehicleType === "moto" ? d.vehicleType : null }))))
       .catch(() => {});
     load();
     const timer = setInterval(load, 5_000);
@@ -307,14 +310,23 @@ export default function PassengerHomeScreen() {
   }, [options, routeInfo, destination?.latitude, ride?._id, driverRoute, Boolean(driverPoint)]);
   const mapDrivers = ride && driverPoint
     ? [{ ...driverPoint, id: "assigned", heading: ride.driver?.lastLocation?.heading ?? null, label: ride.driver?.firstName, highlight: true, color: "#84cc16" }]
-    : searchingDrivers ? nearby : [];
+    : searchingDrivers ? nearby.map((d) => ({ ...d, tappable: !ride, selected: d.id === vehicleId })) : [];
   const mapCenter = ride ? (onTrip && driverPoint ? driverPoint : ride.pickup) : pickup;
   const [recenter, setRecenter] = useState(0);
   const fitKey = ride
     ? `ride:${ride._id}:${ride.rideStatus}:${driverPoint ? 1 : 0}:${recenter}`
     : `plan:${gps ? 1 : 0}:${nearby.length ? 1 : 0}:${pickupOverride ? `${pickupOverride.latitude},${pickupOverride.longitude}` : ""}:${destination ? `${destination.latitude},${destination.longitude}` : ""}:${route.length > 2 ? 1 : 0}:${recenter}`;
+  const onMarkerPress = (id: string) => {
+    if (ride || !id.startsWith("driver:")) return;
+    setVehicleId(id.slice("driver:".length));
+  };
+  // Close the card once the vehicle leaves the map or a trip starts.
+  useEffect(() => {
+    if (vehicleId && (ride || !nearby.some((d) => d.id === vehicleId))) setVehicleId(null);
+  }, [vehicleId, ride?._id, nearby]);
   const onMapPress = async (point: Point) => {
     if (ride) return;
+    if (vehicleId) { setVehicleId(null); return; }
     if (pickOnMap) {
       setPickOnMap(false);
       setPickupOverride({ name: await nameForPoint(point, t("ux.pinned_pickup")), ...point });
@@ -432,6 +444,11 @@ export default function PassengerHomeScreen() {
       <Text style={s.bannerText}>{notice}</Text>
     </View>
   ) : null;
+  const vehicleCard = vehicleId && !ride ? (
+    <View style={layout.wide ? [s.bannerWide, { position: "absolute", top: 80 }] : { position: "absolute", left: 16, right: 16, bottom: sheetHeight + 72 }}>
+      <VehicleCard driverId={vehicleId} onClose={() => setVehicleId(null)} />
+    </View>
+  ) : null;
   const driversChip = !ride && !destination ? (
     <View style={s.chip}>
       <View style={[s.chipDot, { backgroundColor: nearby.length ? colors.success : colors.textTertiary }]} />
@@ -455,7 +472,7 @@ export default function PassengerHomeScreen() {
   const map = (
     <MapCanvas center={mapCenter} me={gps} pickup={ride || pickupOverride ? { ...(ride ? ride.pickup : pickup), label: t("live.pickup") } : null}
       destination={ride ? { ...ride.destination, label: ride.destination.name } : destination ? { ...destination, label: destination.name } : null}
-      route={route} drivers={mapDrivers} onPress={onMapPress} fitKey={fitKey} padding={mapPadding} zoomControls={layout.wide} fitDrivers={!ride && !destination} />
+      route={route} drivers={mapDrivers} onPress={onMapPress} onMarkerPress={onMarkerPress} fitKey={fitKey} padding={mapPadding} zoomControls={layout.wide} fitDrivers={!ride && !destination} />
   );
 
   // Cancel, SOS and rating sheets: needed by both the phone and the wide layout.
@@ -502,6 +519,7 @@ export default function PassengerHomeScreen() {
         {locationBanner}
         {pickBanner}
         {noticeToast}
+        {vehicleCard}
         <View style={s.wideMapButtons}>{locateButton}</View>
         {sheets}
       </View>
@@ -529,6 +547,7 @@ export default function PassengerHomeScreen() {
         <View style={{ flex: 1 }}>{etaCard}</View>
         {locateButton}
       </View>
+      {vehicleCard}
 
       <Animated.View onLayout={(e: LayoutChangeEvent) => setSheetHeight(e.nativeEvent.layout.height)} style={[s.sheet, { maxHeight: sheetLimit, paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View {...drag.panHandlers} style={s.dragZone}>
