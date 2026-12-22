@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RwandaPhoneInput } from "@/components/RwandaPhoneInput";
 import { normalizeRwandaPhone } from "@/utils/rwandaPhone";
 import { GoogleButton } from "@/components/auth/GoogleButton";
+import { cleanIdNumber, isValidIdNumber } from "@/utils/nationalId";
 
 export default function RegisterScreen() {
   const { selectedRole } = useLocalSearchParams<{ selectedRole?: string }>();
@@ -61,10 +62,18 @@ export default function RegisterScreen() {
   const getSubmitPhone = () => normalizeRwandaPhone(formData.phone);
 
   const handleRegister = async () => {
-    // Passengers need only name, phone and password; they verify just before their first booking.
-    // Drivers still give their national ID here.
-    if (!formData.firstName || !formData.lastName || !formData.phone || !formData.password || (isDriver && !formData.nationalId)) {
+    // Everyone gives name, phone, ID number and password. Passengers also give an email: they
+    // confirm it with a code before their first booking (no ID photos for passengers).
+    if (!formData.firstName || !formData.lastName || !formData.phone || !formData.password || !formData.nationalId || (!isDriver && !formData.email.trim())) {
       setError(t("auth.fill_required"));
+      return;
+    }
+    if (!isDriver && !isValidIdNumber(formData.nationalId)) {
+      setError(t("gs.id_invalid"));
+      return;
+    }
+    if (!isDriver && !/^\S+@\S+\.\S+$/.test(formData.email.trim())) {
+      setError(t("gs.email_invalid"));
       return;
     }
     if (!getSubmitPhone()) {
@@ -77,7 +86,7 @@ export default function RegisterScreen() {
       const submitData = {
         ...formData,
         email: formData.email.trim(),
-        nationalId: isDriver ? formData.nationalId.trim() : "",
+        nationalId: isDriver ? formData.nationalId.trim() : cleanIdNumber(formData.nationalId),
         phone: getSubmitPhone(),
         role: formData.role === "driver" ? "driver" : "client"
       };
@@ -176,25 +185,26 @@ export default function RegisterScreen() {
         </View>
 
         <InputField
-          label={isDriver ? t("auth.email") : t("ux.email_optional")}
+          label={t("auth.email")}
           value={formData.email}
           onChangeText={(v: string) => update("email", v)}
           placeholder="jean@example.com"
           keyboardType="email-address"
+          required={!isDriver}
+          hint={isDriver ? undefined : t("gs.email_why")}
           s={s} colors={colors}
         />
 
-        {isDriver ? (
-          <InputField
-            label={t("auth.national_id")}
-            value={formData.nationalId}
-            onChangeText={(v: string) => update("nationalId", v)}
-            placeholder="1199880012345678"
-            keyboardType="numeric"
-            required
-            s={s} colors={colors}
-          />
-        ) : null}
+        <InputField
+          label={t("auth.national_id")}
+          value={formData.nationalId}
+          onChangeText={(v: string) => update("nationalId", v)}
+          placeholder="1199880012345678"
+          keyboardType="numeric"
+          required
+          hint={isDriver ? undefined : t("gs.id_why")}
+          s={s} colors={colors}
+        />
         <InputField
           label={t("auth.password")}
           value={formData.password}

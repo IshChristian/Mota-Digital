@@ -42,7 +42,8 @@ const FINISHED = ["completed", "cancelled", "expired"];
  * restart, follows live events, and polls slowly as a safety net (faster when
  * the live stream is down).
  */
-export function usePassengerRide() {
+/** `enabled` is false for a guest (no account yet): there is no ride to load. */
+export function usePassengerRide(enabled = true) {
   const [ride, setRide] = useState<RideView | null>(null);
   const [loading, setLoading] = useState(true);
   const [finished, setFinished] = useState<RideView | null>(null);
@@ -53,6 +54,7 @@ export function usePassengerRide() {
   const live = useRealtimeStatus() === "connected";
 
   const refresh = useCallback(async () => {
+    if (!enabled) { setRide(null); setLoading(false); return; }
     try {
       const active: RideView | null = (await ridesApi.getActiveRide()).data?.data ?? null;
       const previous = rideRef.current;
@@ -71,7 +73,7 @@ export function usePassengerRide() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {

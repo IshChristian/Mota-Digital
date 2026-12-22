@@ -35,6 +35,10 @@ type Props = {
   /** Booking one driver the passenger chose: only their vehicle type is offered. */
   chosenDriver?: { name: string; vehicleType: VehicleType } | null;
   onClearDriver?: () => void;
+  /** The vehicle picked before signing up, put back after sign-up. */
+  initialVehicleType?: VehicleType;
+  /** No account yet: Request opens sign-up, and there is no wallet to pay from. */
+  guest?: boolean;
 };
 
 const MAX_PASSENGERS: Record<VehicleType, number> = { motor: 1, car: 4 };
@@ -43,12 +47,12 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 const rwf = (n: number) => `${Math.round(n).toLocaleString()} RWF`;
 
 /** Choose a ride: vehicle, price, payment (cash or wallet), now or later. Kept short so Request stays in reach. */
-export function TripOptionsPanel({ destinationName, pickupName, rideType, options: allOptions, optionsError, walletBalance, preferredPayment = "cash", submitting, submitError, onBack, onChangePickup, onTopUp, onSubmit, chosenDriver, onClearDriver }: Props) {
+export function TripOptionsPanel({ destinationName, pickupName, rideType, options: allOptions, optionsError, walletBalance, preferredPayment = "cash", submitting, submitError, onBack, onChangePickup, onTopUp, onSubmit, chosenDriver, onClearDriver, initialVehicleType, guest = false }: Props) {
   const { colors } = useTheme();
   const t = useT();
   const s = rideStyles(colors);
   const options = chosenDriver && allOptions ? allOptions.filter((o) => o.vehicleType === chosenDriver.vehicleType) : allOptions;
-  const [vehicleType, setVehicleType] = useState<VehicleType>(chosenDriver?.vehicleType ?? "motor");
+  const [vehicleType, setVehicleType] = useState<VehicleType>(chosenDriver?.vehicleType ?? initialVehicleType ?? "motor");
   useEffect(() => { if (chosenDriver) setVehicleType(chosenDriver.vehicleType); }, [chosenDriver?.vehicleType]);
   const option = options?.find((o) => o.vehicleType === vehicleType);
   const [offer, setOffer] = useState(0);
@@ -205,7 +209,7 @@ export function TripOptionsPanel({ destinationName, pickupName, rideType, option
 
       <Text style={s.label}>{t("trip.payment")}</Text>
       <View style={s.row}>
-        {(["cash", "wallet"] as const).map((m) => (
+        {(guest ? (["cash"] as const) : (["cash", "wallet"] as const)).map((m) => (
           <TouchableOpacity key={m} accessibilityRole="radio" accessibilityState={{ selected: payment === m }} onPress={() => setPayment(m)} style={[s.card, { flex: 1, paddingVertical: 12, gap: 2 }, payment === m && { borderColor: colors.primary, borderWidth: 2, backgroundColor: `${colors.primary}0D` }]}>
             <View style={[s.row, { gap: 8 }]}>
               <Feather name={m === "cash" ? "dollar-sign" : "credit-card"} size={16} color={payment === m ? colors.primary : colors.textSecondary} />
