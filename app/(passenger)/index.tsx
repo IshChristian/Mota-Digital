@@ -366,8 +366,11 @@ export default function PassengerHomeScreen() {
   useEffect(() => {
     if (vehicleId && (ride || !nearby.some((d) => d.id === vehicleId))) setVehicleId(null);
   }, [vehicleId, ride?._id, nearby]);
+  // The tap that opened this screen (e.g. "Get a ride" on the web) can land on the map as it
+  // appears and drop a pin nobody chose. Ignore map taps for a moment after opening.
+  const openedAt = useRef(Date.now());
   const onMapPress = async (point: Point) => {
-    if (ride) return;
+    if (ride || Date.now() - openedAt.current < 800) return;
     if (vehicleId) { setVehicleId(null); return; }
     if (pickOnMap) {
       setPickOnMap(false);

@@ -84,6 +84,9 @@ export function TripOptionsPanel({ destinationName, pickupName, rideType, option
   const typedOffer = () => {
     if (!option) return 0;
     const typed = Number.parseInt(offerText.replace(/\D/g, ""), 10);
+    // The price on screen (e.g. the suggested 1,641) is what they request; only a newly typed
+    // amount is rounded to the nearest 100.
+    if (typed === offer) return clamp(offer, option.minimumFare, option.maximumFare);
     return clamp(Number.isFinite(typed) ? Math.round(typed / STEP) * STEP : option.suggestedFare, option.minimumFare, option.maximumFare);
   };
   const commitOfferText = () => {
