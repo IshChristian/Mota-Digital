@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { VerifyToRideCard, usePassengerVerification } from "@/components/passenger/VerifyToRideCard";
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -126,7 +127,6 @@ export function AccountScreen({ role }: { role: Role }) {
     { title: t("account.section_account"), rows: [
       ...(role === "client" ? [{ icon: "star" as Icon, label: t("account.saved_places"), path: "/(passenger)/profile/places" }] : []),
       { icon: "user", label: t("account.personal_info"), path: role === "client" ? "/(passenger)/profile/personal-info" : "/driver-profile/personal-info" },
-      ...(role === "client" ? [{ icon: "check-circle" as Icon, label: t("account.verification"), path: "/(passenger)/profile/kyc" }] : []),
       { icon: "bell", label: t("account.notifications"), path: "/notification-settings" },
     ] },
     ...roleSections,
@@ -149,7 +149,8 @@ export function AccountScreen({ role }: { role: Role }) {
     ] },
   ];
 
-  const needsVerification = role === "client" && (user?.kycLevel !== "full" || !user?.isEmailVerified);
+  // Passengers: confirmed email + ID number (typed, no photos), same card as at booking.
+  const passengerChecks = usePassengerVerification();
 
   const profileCard = (
     <View style={[s.card, s.profile, wide && s.profileWide]}>
@@ -164,13 +165,9 @@ export function AccountScreen({ role }: { role: Role }) {
       </View>
     </View>
   );
-  const verification = needsVerification ? (
-    <View style={[s.card, { padding: 16, gap: 8, borderColor: `${colors.primary}55` }]}>
-      <Text style={s.rowLabel}>{t("account.verify_title")}</Text>
-      <Text style={s.subtle}>{t("account.verify_body")}</Text>
-      {user?.kycLevel !== "full" ? <RowView s={s} colors={colors} row={{ icon: "check-circle", label: t("account.verify_id"), detail: t("account.verify_id_detail"), path: "/(passenger)/profile/kyc" }} onPress={() => router.push("/(passenger)/profile/kyc" as any)} /> : null}
-      {!!user?.email && !user?.isEmailVerified ? <RowView s={s} colors={colors} row={{ icon: "mail", label: t("account.verify_email"), detail: user.email }} onPress={() => router.push({ pathname: "/(auth)/verify-email", params: { email: user.email } } as any)} /> : null}
-      {!user?.email ? <RowView s={s} colors={colors} row={{ icon: "mail", label: t("ux.verify_add_email") }} onPress={() => router.push("/contact-security" as any)} /> : null}
+  const verification = role === "client" && passengerChecks.blocked && passengerChecks.needs ? (
+    <View style={[s.card, { padding: 16, borderColor: `${colors.primary}55` }]}>
+      <VerifyToRideCard needs={passengerChecks.needs} />
     </View>
   ) : null;
   /* Appearance and map are segmented controls: one tap, no extra screen. */

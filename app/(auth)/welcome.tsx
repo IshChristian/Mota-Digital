@@ -52,7 +52,8 @@ export default function WelcomeScreen() {
       }}><Text style={s.secondaryText}>{t("auth.continue_account")}</Text></TouchableOpacity> : null}
 
       <View style={s.actions}>
-        <TouchableOpacity accessibilityRole="button" style={s.primaryButton} onPress={() => handleSelectRole("passenger")} activeOpacity={0.85}>
+        {/* Straight to the map: pick a destination and see prices first, sign up when booking. */}
+        <TouchableOpacity accessibilityRole="button" style={s.primaryButton} onPress={() => router.push("/(passenger)" as any)} activeOpacity={0.85}>
           <Feather name="navigation" size={20} color="#fff" />
           <Text style={s.primaryText}>{t("ux.get_ride")}</Text>
         </TouchableOpacity>

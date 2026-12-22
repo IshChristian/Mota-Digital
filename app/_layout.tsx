@@ -56,13 +56,16 @@ function RootLayoutNav() {
     const isPublicInformation =
       ["info", "system"].includes(segments[0]) ||
       segments[0] === "+not-found";
+    // "Get a ride" opens the map without an account: guests plan a trip and see prices there,
+    // and sign up when they tap Request. Every other passenger screen needs an account.
+    const isGuestHome = segments[0] === "(passenger)" && (segments.length === 1 || segments[1] === "index");
     const isPassenger = isPassengerRole(user?.role);
 
     // No phone code any more: a MoMo payment from the registered number proves the phone.
     const needsDriverReview = isAuthenticated && user?.role === "driver" &&
       (user.isActive !== true || user.registrationPaid !== true || user.registrationStatus !== "approved" || user.kycLevel !== "full");
 
-    if (!isAuthenticated && !inAuthGroup && !isPublicInformation) {
+    if (!isAuthenticated && !inAuthGroup && !isPublicInformation && !isGuestHome) {
       router.replace("/(auth)/welcome" as any);
     } else if (!isAuthenticated && inAuthGroup && SIGNED_IN_SETUP.includes(segments[1])) {
       // Signed out (or session ended) on a setup screen: these need an account, so go to sign in.

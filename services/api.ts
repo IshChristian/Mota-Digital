@@ -78,7 +78,7 @@ export const authApi = {
   recoverRegistration: (data: { phone: string; password: string }) => api.post("/auth/recover-registration", data),
   login: (data: any) => api.post("/auth/login", data),
   /** Google sign-in: a known account signs in; a new person gets { needsProfile, profile } until a phone is sent. */
-  google: (data: { idToken: string; phone?: string; role?: "client" | "driver"; firstName?: string; lastName?: string; referralCode?: string }) =>
+  google: (data: { idToken: string; phone?: string; role?: "client" | "driver"; firstName?: string; lastName?: string; referralCode?: string; nationalId?: string }) =>
     api.post("/auth/google", data),
   verifyOtp: (data: any) => api.post("/auth/verify-otp", data),
   resendOtp: (data: any) => api.post("/auth/resend-otp", data),
@@ -440,6 +440,8 @@ export const usersApi = {
     emergencyContactPhone?: string;
     preferredPayment?: "CASH" | "MOMO" | "CARD";
     preferredLanguage?: "en" | "rw" | "fr" | "sw";
+    /** Passengers add their national ID number once (needed to book). */
+    nationalId?: string;
   }) => api.put("/users/me", data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post("/users/me/change-password", { currentPassword, newPassword }),
