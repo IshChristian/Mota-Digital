@@ -14,6 +14,7 @@ import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useT } from "@/context/I18nContext";
 import { usersApi, driverApi } from "@/services/api";
 import { AppAlert } from "@/components/AppAlert";
 import * as ImagePicker from "expo-image-picker";
@@ -28,6 +29,7 @@ export default function PersonalInfoScreen() {
   const router = useRouter();
   const { user, login, token, updateUser } = useAuth();
   const { colors } = useTheme();
+  const t = useT();
 
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,9 +87,9 @@ export default function PersonalInfoScreen() {
         await login(token, { ...user!, ...updated });
       }
       setEditing(false);
-      setAlert({ visible: true, type: "success", title: "Saved!", message: "Your profile has been updated." });
+      setAlert({ visible: true, type: "success", title: t("dp.saved"), message: t("dp.saved_body") });
     } catch (err: any) {
-      setAlert({ visible: true, type: "error", title: "Error", message: err.response?.data?.message || "Failed to save changes." });
+      setAlert({ visible: true, type: "error", title: t("dp.error"), message: err.response?.data?.message || t("dp.save_failed") });
     } finally {
       setSaving(false);
     }
@@ -99,7 +101,7 @@ export default function PersonalInfoScreen() {
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== "granted") {
-        setAlert({ visible: true, type: "error", title: "Permission needed", message: "Please allow access to your photo library." });
+        setAlert({ visible: true, type: "error", title: t("dp.permission"), message: t("dp.photo_permission") });
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({ base64: true,
@@ -113,9 +115,9 @@ export default function PersonalInfoScreen() {
 
       const updated = await usersApi.uploadAvatar(asset.uri, asset.base64, asset.fileName || undefined, asset.mimeType || undefined);
       await updateUser({ avatarUrl: updated.avatarUrl });
-      setAlert({ visible: true, type: "success", title: "Success", message: "Your profile photo has been updated." });
+      setAlert({ visible: true, type: "success", title: t("dp.saved"), message: t("dp.photo_saved") });
     } catch (err: any) {
-      setAlert({ visible: true, type: "error", title: "Error", message: err.message || "Could not upload profile photo." });
+      setAlert({ visible: true, type: "error", title: t("dp.error"), message: err.message || t("dp.photo_failed") });
     } finally {
       setUploadingAvatar(false);
     }
@@ -168,7 +170,7 @@ export default function PersonalInfoScreen() {
       contentContainerStyle={[s.container, { paddingBottom: 48 }]}
     >
       {/* Header */}
-      <ScreenHeader title="Personal information" action={<TouchableOpacity
+      <ScreenHeader title={t("dp.personal_title")} action={<TouchableOpacity
           style={s.editBtn}
           onPress={editing ? handleSave : () => setEditing(true)}
           disabled={saving}
@@ -205,7 +207,7 @@ export default function PersonalInfoScreen() {
                 </View>
               </View>
             </TouchableOpacity>
-            <Text style={s.fullName}>{[form.firstName, form.lastName].filter(Boolean).join(" ") || "Your profile"}</Text>
+            <Text style={s.fullName}>{[form.firstName, form.lastName].filter(Boolean).join(" ") || t("dp.your_profile")}</Text>
             {src?.tier && (
               <View style={[s.tierChip, { borderColor: (Colors.tier as any)[src.tier?.toLowerCase()] || colors.primary }]}>
                 <Feather name="award" size={13} color={(Colors.tier as any)[src.tier?.toLowerCase()] || colors.primary} />
@@ -218,17 +220,17 @@ export default function PersonalInfoScreen() {
 
           {/* Editable Info */}
           <View style={s.card}>
-            <Text style={s.cardTitle}>Account Details</Text>
-            <Field label="First Name" value={form.firstName} field="firstName" editable />
-            <Field label="Last Name" value={form.lastName} field="lastName" editable />
-            <Field label="Email" value={form.email} field="email" keyboard="email-address" editable />
-            <Field label="Phone" value={clean(src?.phone)} editable={false} />
-            <Field label="National ID" value={clean(src?.nationalId || driverProfile?.nid)} editable={false} />
+            <Text style={s.cardTitle}>{t("dp.account_details")}</Text>
+            <Field label={t("dp.first_name")} value={form.firstName} field="firstName" editable />
+            <Field label={t("dp.last_name")} value={form.lastName} field="lastName" editable />
+            <Field label={t("dp.email")} value={form.email} field="email" keyboard="email-address" editable />
+            <Field label={t("dp.phone")} value={clean(src?.phone)} editable={false} />
+            <Field label={t("dp.national_id")} value={clean(src?.nationalId || driverProfile?.nid)} editable={false} />
           </View>
 
           {/* Verification Status */}
           <View style={s.card}>
-            <Text style={s.cardTitle}>Verification Status</Text>
+            <Text style={s.cardTitle}>{t("dp.verification_status")}</Text>
             <View style={s.statusRow}>
               <View style={s.statusItem}>
                 <Feather
@@ -237,7 +239,7 @@ export default function PersonalInfoScreen() {
                   color={src?.isVerified ? colors.success : colors.textTertiary}
                 />
                 <Text style={[s.statusLabel, { color: src?.isVerified ? colors.success : colors.textTertiary }]}>
-                  Phone {src?.isVerified ? "Verified" : "Pending"}
+                  {t(src?.isVerified ? "dp.phone_verified" : "dp.phone_pending")}
                 </Text>
               </View>
               <View style={s.statusItem}>
@@ -247,7 +249,7 @@ export default function PersonalInfoScreen() {
                   color={src?.isEmailVerified ? colors.success : colors.textTertiary}
                 />
                 <Text style={[s.statusLabel, { color: src?.isEmailVerified ? colors.success : colors.textTertiary }]}>
-                  Email {src?.isEmailVerified ? "Verified" : "Pending"}
+                  {t(src?.isEmailVerified ? "dp.email_verified" : "dp.email_pending")}
                 </Text>
               </View>
             </View>
@@ -256,12 +258,12 @@ export default function PersonalInfoScreen() {
           {/* Driver Details */}
           {driverProfile && (
             <View style={s.card}>
-              <Text style={s.cardTitle}>Driver Details</Text>
-              <Field label="Plate Number" value={driverProfile?.plateNumber || ""} editable={false} />
-              <Field label="Cooperative" value={driverProfile?.cooperativeName || ""} editable={false} />
-              <Field label="Status" value={driverProfile?.status || "Active"} editable={false} />
+              <Text style={s.cardTitle}>{t("dp.driver_details")}</Text>
+              <Field label={t("dp.plate")} value={driverProfile?.plateNumber || ""} editable={false} />
+              <Field label={t("dp.cooperative")} value={driverProfile?.cooperativeName || ""} editable={false} />
+              <Field label={t("dp.status")} value={driverProfile?.status || t("dp.active")} editable={false} />
               {src?.referralCode && (
-                <Field label="Referral Code" value={src.referralCode} editable={false} />
+                <Field label={t("dp.referral")} value={src.referralCode} editable={false} />
               )}
             </View>
           )}

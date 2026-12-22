@@ -1,9 +1,10 @@
-import { Alert, showMessage } from "@/components/GlobalAlert";
+import { showMessage } from "@/components/GlobalAlert";
 import { BlurView } from "expo-blur";
 import { Tabs, usePathname, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
-import { Platform, StyleSheet, View, Text, TouchableOpacity } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Linking, Platform, StyleSheet, View, Text, TouchableOpacity } from "react-native";
+import { useDriverActiveTrip } from "@/hooks/useDriverActiveTrip";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { stopRideAlert } from "@/services/rideAlert";
 import { useT } from "@/context/I18nContext";
@@ -17,10 +18,12 @@ import { useRideOffers } from "@/hooks/useRideOffers";
 import { offerId } from "@/utils/rideOffers";
 import { RideRequestModal } from "@/components/RideRequestModal";
 import { pageFrame, useWideLayout } from "@/hooks/useWideLayout";
-import { FINANCE_ENABLED } from "@/constants/features";
 
 // A raised price is worth showing again, so "Later" covers a request at its current fare only.
 const laterKey = (offer: any) => `${offerId(offer)}:${offer.offeredFare}`;
+
+// Module level, so leaving and re-entering the driver tabs does not reopen the trip again.
+let reopenedThisLaunch = false;
 
 export default function TabLayout() {
   const router = useRouter();
@@ -33,7 +36,7 @@ export default function TabLayout() {
   const { colors, isDark } = useTheme();
   const { token, user } = useAuth();
   const [locationStatus, setLocationStatus] = useState<
-    "granted" | "denied" | "off"
+    "granted" | "denied" | "off" | "foreground"
   >("granted");
   useEffect(() => () => stopRideAlert(), []);
 
@@ -49,9 +52,8 @@ export default function TabLayout() {
       if (cancelled) { result.stop(); return; }
       stop = result.stop;
       setLocationStatus(result.mode === "denied" ? "denied" : result.mode === "off" ? "off" : "granted");
-      if (result.mode === "foreground") {
-        Alert.alert("Allow location \"All the time\"", "MOTA can only share your position while the app is open. Choose \"Allow all the time\" in Settings so passengers can track you with the screen locked.");
-      }
+      // Background refused: a banner (not a popup on every start) explains and opens Settings.
+      if (result.mode === "foreground") setLocationStatus("foreground");
     }).catch(() => setLocationStatus("off"));
     return () => { cancelled = true; stop(); };
   }, [shouldTrack]);
@@ -64,6 +66,15 @@ export default function TabLayout() {
   const pathname = usePathname();
   // These screens already show the request or the trip.
   const answering = pathname.startsWith("/ride-request") || pathname.startsWith("/active-ride");
+  // A driver must always be able to get back to the trip they are on.
+  const { trip } = useDriverActiveTrip(Boolean(token) && user?.role === "driver");
+  const onDashboard = pathname === "/" || pathname === "/(driver)";
+  useEffect(() => {
+    // Opening the app (or coming back after a crash) goes straight to the trip, once per launch.
+    if (!trip || reopenedThisLaunch || answering) return;
+    reopenedThisLaunch = true;
+    router.push({ pathname: "/active-ride", params: { rideId: trip._id } } as any);
+  }, [trip?._id]);
   useEffect(() => { void refresh(); }, [answering, refresh]);
 
   const waiting = offers.filter((offer) => !later.has(laterKey(offer)));
@@ -127,39 +138,34 @@ export default function TabLayout() {
 
   return (
     <View style={{ flex: 1 }}>
-      {locationStatus !== "granted" && (
-        <View
-          style={{
-            backgroundColor: "#F59E0B",
-            paddingTop: safeAreaInsets.top + 6,
-            paddingBottom: 8,
-            paddingHorizontal: 16,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            zIndex: 999,
-          }}
+      {/* The dashboard has its own trip card; every other tab gets this bar. */}
+      {trip && !answering && !onDashboard ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={t("dx.back_to_trip")}
+          onPress={() => router.push({ pathname: "/active-ride", params: { rideId: trip._id } } as any)}
+          style={[styles.banner, { backgroundColor: colors.primary, paddingTop: safeAreaInsets.top + 8 }]}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-            <Feather
-              name="alert-triangle"
-              size={18}
-              color="#fff"
-              style={{ marginRight: 8 }}
-            />
-            <Text
-              style={{
-                color: "#fff",
-                fontSize: 12,
-                fontFamily: "Inter_600SemiBold",
-                flex: 1,
-              }}
-            >
-              {locationStatus === "denied"
-                ? "GPS permission denied. Enable location permissions to receive rides."
-                : "GPS Location is turned off. Turn on location for real-time ride matching."}
-            </Text>
+          <Feather name="navigation" size={18} color="#fff" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.bannerTitle}>{t("dx.trip_in_progress")}</Text>
+            <Text style={styles.bannerText} numberOfLines={1}>{t(`dx.trip_status_${trip.rideStatus}`, { place: trip.destination?.name || trip.pickup?.name || "" })}</Text>
           </View>
+          <Text style={styles.bannerAction}>{t("dx.open")}</Text>
+          <Feather name="chevron-right" size={18} color="#fff" />
+        </TouchableOpacity>
+      ) : null}
+      {locationStatus !== "granted" && !(trip && !answering && !onDashboard) && (
+        <View style={[styles.banner, { backgroundColor: "#B45309", paddingTop: safeAreaInsets.top + 8 }]} accessibilityRole="alert">
+          <Feather name="alert-triangle" size={18} color="#fff" />
+          <Text style={[styles.bannerText, { flex: 1 }]}>
+            {t(locationStatus === "denied" ? "dx.gps_denied" : locationStatus === "foreground" ? "dx.gps_foreground" : "dx.gps_off")}
+          </Text>
+          {Platform.OS !== "web" && locationStatus !== "off" ? (
+            <TouchableOpacity accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={styles.bannerButton}>
+              <Text style={styles.bannerButtonText}>{t("dx.open_settings")}</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       )}
       <Tabs
@@ -219,7 +225,7 @@ export default function TabLayout() {
           name="requests"
           options={{
             sceneStyle: { backgroundColor: colors.background },
-            title: "Requests",
+            title: t("dx.requests_tab"),
             tabBarIcon: ({ color }) => (
               <Feather name="radio" size={22} color={color} />
             ),
@@ -247,7 +253,8 @@ export default function TabLayout() {
         <Tabs.Screen name="finance" options={{ href: null }} />
         <Tabs.Screen name="kyc" options={{ href: null }} />
         <Tabs.Screen name="rides" options={{ href: null }} />
-        {FINANCE_ENABLED && <Tabs.Screen name="savings" options={{ href: null }} />}
+        {/* Always hidden: with finance off this screen must not turn into a tab of its own. */}
+        <Tabs.Screen name="savings" options={{ href: null }} />
       </Tabs>
 
       <RideRequestModal
@@ -263,3 +270,12 @@ export default function TabLayout() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  banner: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingBottom: 10, zIndex: 999 },
+  bannerTitle: { color: "#fff", fontSize: 14, fontFamily: "Inter_700Bold" },
+  bannerText: { color: "#fff", fontSize: 12, fontFamily: "Inter_500Medium" },
+  bannerAction: { color: "#fff", fontSize: 14, fontFamily: "Inter_700Bold" },
+  bannerButton: { backgroundColor: "rgba(255,255,255,0.22)", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
+  bannerButtonText: { color: "#fff", fontSize: 12, fontFamily: "Inter_700Bold" },
+});

@@ -12,6 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { driverFinanceApi } from "@/services/api";
 import { useTheme } from "@/context/ThemeContext";
+import { useT } from "@/context/I18nContext";
 import { DriverHeader } from "@/components/driver/DriverUI";
 import { FINANCE_ENABLED } from "@/constants/features";
 
@@ -37,6 +38,7 @@ type Summary = {
 export default function DriverFinanceScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const t = useT();
   const s = styles(colors);
   const [data, setData] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,7 +50,7 @@ export default function DriverFinanceScreen() {
       setData(r.data.data);
       setError("");
     } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load driver finance.");
+      setError(e?.response?.data?.message || t("dp.finance_failed"));
     } finally {
       setLoading(false);
     }
@@ -64,8 +66,8 @@ export default function DriverFinanceScreen() {
     >
       <DriverHeader
         back
-        title="Driver finance"
-        subtitle={FINANCE_ENABLED ? "Earnings, holds, savings, and benefits." : "Earnings, holds, and benefits."}
+        title={t("dp.finance_title")}
+        subtitle={FINANCE_ENABLED ? t("dp.finance_sub_savings") : t("dp.finance_sub")}
       />
       {error ? (
         <TouchableOpacity onPress={load}>
@@ -76,25 +78,24 @@ export default function DriverFinanceScreen() {
       {data ? (
         <>
           <View style={s.hero}>
-            <Text style={s.label}>Available balance</Text>
+            <Text style={s.label}>{t("dp.available")}</Text>
             <Text style={s.amount}>
               {data.balances.available.toLocaleString()} RWF
             </Text>
             <Text style={s.heroSub}>
-              {data.balances.held.toLocaleString()} RWF held •{" "}
-              {data.balances.fuelCredits.toLocaleString()} RWF fuel credits
+              {t("dp.held_fuel", { held: data.balances.held.toLocaleString(), fuel: data.balances.fuelCredits.toLocaleString() })}
             </Text>
           </View>
           <View style={s.grid}>
             {[
               ...(FINANCE_ENABLED
                 ? [
-                    ["Savings", data.balances.savings, "archive"],
-                    ["Loan outstanding", data.balances.loanOutstanding, "file-text"],
+                    [t("dp.savings"), data.balances.savings, "archive"],
+                    [t("dp.loan"), data.balances.loanOutstanding, "file-text"],
                   ]
                 : []),
-              ["Tier", data.tier.tier, "award"],
-              ["Driver KYC", data.kyc.status, "shield"],
+              [t("dp.tier"), data.tier.tier, "award"],
+              [t("dp.kyc"), data.kyc.status, "shield"],
             ].map(([label, value, icon]) => (
               <View style={s.card} key={String(label)}>
                 <Feather name={icon as any} size={20} color={colors.primary} />
@@ -112,7 +113,7 @@ export default function DriverFinanceScreen() {
               style={s.action}
               onPress={() => router.push("/(driver)/kyc" as any)}
             >
-              <Text style={s.actionText}>Driver verification</Text>
+              <Text style={s.actionText}>{t("dp.verification")}</Text>
               <Feather
                 name="chevron-right"
                 size={18}
@@ -125,7 +126,7 @@ export default function DriverFinanceScreen() {
               style={s.action}
               onPress={() => router.push("/(driver)/savings" as any)}
             >
-              <Text style={s.actionText}>Savings</Text>
+              <Text style={s.actionText}>{t("dp.savings")}</Text>
               <Feather
                 name="chevron-right"
                 size={18}
@@ -136,7 +137,7 @@ export default function DriverFinanceScreen() {
               style={s.action}
               onPress={() => router.push("/loans" as any)}
             >
-              <Text style={s.actionText}>Fine loans</Text>
+              <Text style={s.actionText}>{t("dp.fine_loans")}</Text>
               <Feather
                 name="chevron-right"
                 size={18}
@@ -149,7 +150,7 @@ export default function DriverFinanceScreen() {
               style={s.action}
               onPress={() => router.push("/fuel-vouchers" as any)}
             >
-              <Text style={s.actionText}>Fuel benefits</Text>
+              <Text style={s.actionText}>{t("dp.fuel")}</Text>
               <Feather
                 name="chevron-right"
                 size={18}
@@ -157,7 +158,7 @@ export default function DriverFinanceScreen() {
               />
             </TouchableOpacity>
           </View>
-          <Text style={s.section}>Recent transactions</Text>
+          <Text style={s.section}>{t("dp.recent_tx")}</Text>
           {data.recentTransactions.length ? (
             data.recentTransactions.map((tx) => (
               <View style={s.tx} key={tx._id}>
@@ -179,7 +180,7 @@ export default function DriverFinanceScreen() {
               </View>
             ))
           ) : (
-            <Text style={s.empty}>No driver transactions yet.</Text>
+            <Text style={s.empty}>{t("dx.no_transactions")}</Text>
           )}
         </>
       ) : null}

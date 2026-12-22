@@ -20,8 +20,10 @@ import { haversineKm } from "@/utils/geo";
 import { MapCanvas } from "@/components/passenger/ride/MapCanvas";
 import { rideStyles } from "@/components/passenger/ride/rideStyles";
 import type { RideView } from "@/hooks/usePassengerRide";
+import { useQueryClient } from "@tanstack/react-query";
+import { ACTIVE_TRIP_KEY } from "@/hooks/useDriverActiveTrip";
 
-type DriverRide = RideView & { driverEarning?: number; commissionAmount?: number; passenger?: { firstName: string; rating?: number; avatarUrl?: string }; passengerLocation?: { latitude: number; longitude: number; at?: string } };
+type DriverRide = RideView & { arrivedAt?: string; stopRequestedAt?: string; serverNow?: string; waits?: { finishSeconds: number; noShowSeconds: number; momoSeconds: number }; cancellationCode?: string | null; finishedWithoutPassengerConfirmation?: boolean; requestedYou?: boolean; driverEarning?: number; commissionAmount?: number; passenger?: { firstName: string; rating?: number; avatarUrl?: string }; passengerLocation?: { latitude: number; longitude: number; at?: string } };
 type Point = { latitude: number; longitude: number };
 
 const TITLES: Record<string, string> = {
@@ -48,13 +50,30 @@ export default function ActiveRideScreen() {
   const [pin, setPin] = useState("");
   const [deliveryPin, setDeliveryPin] = useState("");
   const [rating, setRating] = useState(0);
+  const [rated, setRated] = useState(false);
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  // Phone clocks drift: timers count from the server's clock.
+  const [clockOffset, setClockOffset] = useState(0);
+  const [now, setNow] = useState(Date.now());
   const streaming = useRealtimeStatus() === "connected";
 
   const load = async () => {
     if (!rideId) return;
-    try { setRide((await ridesApi.getRideDetails(rideId)).data?.data?.ride ?? null); setLoadError(""); }
+    try {
+      const next: DriverRide | null = (await ridesApi.getRideDetails(rideId)).data?.data?.ride ?? null;
+      if (next?.serverNow) setClockOffset(new Date(next.serverNow).getTime() - Date.now());
+      setRide(next); setLoadError("");
+    }
     catch (e) { setLoadError(getApiErrorMessage(e)); }
   };
+  const timed = !!ride && ["arrived", "start_requested", "stop_requested", "awaiting_payment"].includes(ride.rideStatus);
+  useEffect(() => {
+    if (!timed) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [timed]);
   useEffect(() => { void load(); }, [rideId]);
   useEffect(() => {
     if (!ride || ["completed", "cancelled", "expired"].includes(ride.rideStatus)) return;
@@ -75,12 +94,20 @@ export default function ActiveRideScreen() {
   const route = roadRoute?.result ?? null;
   const left = remaining(roadRoute, me, legTarget);
 
+  // Problems show on the screen, not in a popup that covers the road.
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
+    setError("");
     try { await fn(); await load(); }
-    catch (e) { Alert.alert(t("drive.action_failed"), getApiErrorMessage(e)); }
+    catch (e) { setError(getApiErrorMessage(e)); void load(); }
     finally { setBusy(null); }
   };
+
+  const ended = ride?.rideStatus === "completed" || ride?.rideStatus === "cancelled";
+  useEffect(() => {
+    // The trip is over: forget it, so the dashboard doesn't send the driver back here.
+    if (ended) queryClient.setQueryData(ACTIVE_TRIP_KEY, null);
+  }, [ended, queryClient]);
 
   if (!ride) {
     return (
@@ -96,6 +123,12 @@ export default function ActiveRideScreen() {
   const kmToPickup = me ? haversineKm(me, ride.pickup) : null;
   const isParcel = ride.rideType === "parcel";
   const finished = ["completed", "cancelled", "expired"].includes(status);
+  const serverNow = now + clockOffset;
+  const since = (at?: string | null) => at ? Math.max(0, Math.floor((serverNow - new Date(at).getTime()) / 1000)) : 0;
+  const waitedAtPickup = since(ride.arrivedAt);
+  const noShowLeft = Math.max(0, (ride.waits?.noShowSeconds ?? 300) - waitedAtPickup);
+  const finishLeft = Math.max(0, (ride.waits?.finishSeconds ?? 180) - since(ride.stopRequestedAt));
+  const canCancel = ["accepted", "approaching", "arrived", "start_requested"].includes(status);
 
   const navigate = () => {
     const { latitude, longitude } = target;
@@ -151,7 +184,7 @@ export default function ActiveRideScreen() {
           <View style={{ flex: 1 }} />
           {!finished ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="SOS" onPress={sos} style={[styles.round, { backgroundColor: colors.error, width: 64 }]}><Text style={{ color: "#fff", fontFamily: "Inter_700Bold" }}>SOS</Text></TouchableOpacity> : null}
         </View>
-        {!finished ? (
+        {!finished && status !== "awaiting_payment" ? (
           <TouchableOpacity accessibilityRole="button" onPress={navigate} style={[styles.navBtn, { backgroundColor: colors.primary }]}>
             <Feather name="navigation" size={16} color="#fff" /><Text style={{ color: "#fff", fontFamily: "Inter_700Bold" }}>{t(toPickup ? "drive.navigate_pickup" : isParcel ? "drive.navigate_dropoff" : "drive.navigate_destination")}</Text>
           </TouchableOpacity>
@@ -160,6 +193,14 @@ export default function ActiveRideScreen() {
 
       <ScrollView style={layout.wide ? { width: layout.panelWidth, flexGrow: 0 } : { flex: 1 }} contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: insets.bottom + 24, paddingTop: layout.wide ? insets.top + 72 : 20 }} keyboardShouldPersistTaps="handled">
         <Text accessibilityLiveRegion="polite" style={s.title}>{TITLES[status] ? t(TITLES[status]) : status}</Text>
+        {ride.requestedYou && !finished ? <View style={[s.card, s.row]}><Feather name="star" size={16} color="#F59E0B" /><Text style={[s.subtitle, { flex: 1 }]}>{t("dx.requested_you")}</Text></View> : null}
+        {error ? (
+          <View accessibilityRole="alert" style={[s.card, s.row, { borderColor: colors.error, borderWidth: 1 }]}>
+            <Feather name="alert-circle" size={18} color={colors.error} />
+            <Text style={[s.body, { flex: 1, color: colors.error }]}>{error}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("dx.dismiss")} onPress={() => setError("")} hitSlop={10}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
+          </View>
+        ) : null}
         {route && !finished && status !== "awaiting_payment" ? <NextTurn route={route} /> : null}
         <View style={[s.card, s.row]}>
           <View style={s.iconBubble}><Feather name={isParcel ? "package" : "user"} size={18} color={colors.primary} /></View>
@@ -190,11 +231,21 @@ export default function ActiveRideScreen() {
             {status === "arrived" ? (
               <SlideButton key="reqStart" label={t("drive.ask_start")} disabled={!!busy} loading={busy === "reqStart"} onConfirm={() => act("reqStart", () => ridesApi.requestStart(ride._id))} />
             ) : <View style={[s.card, s.row]}><ActivityIndicator color={colors.primary} /><Text style={s.body}>{t("drive.waiting_start")}</Text></View>}
+            <View style={[s.card, s.row]} accessibilityLiveRegion="polite">
+              <Feather name="clock" size={18} color={waitedAtPickup >= 300 ? colors.error : colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.body}>{t("dx.waiting_for", { time: clock(waitedAtPickup) })}</Text>
+                <Text style={s.subtitle}>{noShowLeft > 0 ? t("dx.no_show_in", { time: clock(noShowLeft) }) : t("dx.no_show_ready")}</Text>
+              </View>
+            </View>
             <Text style={s.subtitle}>{t("drive.or_pin")}</Text>
             <View style={s.row}>
               <View style={[s.inputBox, { flex: 1 }]}><TextInput style={[s.input, { letterSpacing: 8, fontSize: 20 }]} value={pin} onChangeText={(v) => setPin(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" placeholder="••••" placeholderTextColor={colors.textTertiary} accessibilityLabel={t("drive.pin")} /></View>
               <TouchableOpacity disabled={pin.length !== 4 || !!busy} onPress={() => act("pin", () => ridesApi.startRide(ride._id, pin))} style={[s.primaryBtn, { paddingHorizontal: 20 }, pin.length !== 4 && { opacity: 0.5 }]}>{busy === "pin" ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>{t("drive.start")}</Text>}</TouchableOpacity>
             </View>
+            {noShowLeft === 0 ? (
+              <SlideButton key="noShow" color="#6B7280" icon="user-x" label={t("dx.no_show_leave")} disabled={!!busy} loading={busy === "noShow"} onConfirm={() => act("noShow", () => ridesApi.cancelRide(ride._id, "Passenger didn't come to the pickup", "passenger_no_show"))} />
+            ) : null}
           </View>
         ) : null}
 
@@ -210,16 +261,34 @@ export default function ActiveRideScreen() {
           </View>
         ) : null}
 
-        {status === "stop_requested" ? <View style={[s.card, s.row]}><ActivityIndicator color={colors.primary} /><Text style={[s.body, { flex: 1 }]}>{t("drive.waiting_arrival")}</Text></View> : null}
+        {status === "stop_requested" ? (
+          <View style={{ gap: 10 }}>
+            <View style={[s.card, s.row]}>
+              <ActivityIndicator color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.body}>{t("drive.waiting_arrival")}</Text>
+                <Text style={s.subtitle}>{finishLeft > 0 ? t("dx.finish_in", { time: clock(finishLeft) }) : t("dx.finish_ready")}</Text>
+              </View>
+            </View>
+            {finishLeft === 0 ? <SlideButton key="finish" icon="check" label={t("dx.finish_trip")} disabled={!!busy} loading={busy === "finish"} onConfirm={() => act("finish", () => ridesApi.finishTrip(ride._id))} /> : null}
+          </View>
+        ) : null}
 
         {status === "awaiting_payment" ? (
           ride.paymentStatus === "successful" ? (
             <SlideButton key="claim" label={t("drive.payment_received_finish")} disabled={!!busy} loading={busy === "claim"} onConfirm={() => act("claim", () => ridesApi.claimFare(ride._id))} />
           ) : ride.paymentMethod === "cash" ? (
             <SlideButton key="cash" label={t("drive.received_cash", { amount: ride.fare.toLocaleString() })} disabled={!!busy} loading={busy === "cash"} onConfirm={() => act("cash", () => ridesApi.claimFare(ride._id))} />
-          ) : ride.paymentStatus === "failed" ? (
-            <View style={s.card}><Text style={s.body}>{t("drive.payment_failed")}</Text></View>
-          ) : <View style={[s.card, s.row]}><ActivityIndicator color={colors.primary} /><Text style={[s.body, { flex: 1 }]}>{t("drive.waiting_payment")}</Text></View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {ride.paymentStatus === "failed" ? (
+                <View style={[s.card, s.row]}><Feather name="alert-circle" size={18} color={colors.error} /><Text style={[s.body, { flex: 1 }]}>{t("dx.payment_failed_cash", { amount: ride.fare.toLocaleString() })}</Text></View>
+              ) : (
+                <View style={[s.card, s.row]}><ActivityIndicator color={colors.primary} /><View style={{ flex: 1 }}><Text style={s.body}>{t("drive.waiting_payment")}</Text><Text style={s.subtitle}>{t("dx.payment_wait_hint")}</Text></View></View>
+              )}
+              <SlideButton key="collect" color={ride.paymentStatus === "failed" ? undefined : colors.textSecondary} icon="dollar-sign" label={t("dx.collect_cash", { amount: ride.fare.toLocaleString() })} disabled={!!busy} loading={busy === "collect"} onConfirm={() => act("collect", () => ridesApi.collectCash(ride._id))} />
+            </View>
+          )
         ) : null}
 
         {status === "completed" ? (
@@ -231,10 +300,29 @@ export default function ActiveRideScreen() {
             </View>
             <Text style={s.label}>{t("drive.rate_passenger")}</Text>
             <View style={[s.row, { justifyContent: "center" }]}>
-              {[1, 2, 3, 4, 5].map((n) => <TouchableOpacity key={n} accessibilityLabel={`${n} stars`} onPress={() => { setRating(n); void act("rate", () => ridesApi.rateRide(ride._id, { rating: n })); }} style={{ padding: 6 }}><Feather name="star" size={30} color={n <= rating ? "#F59E0B" : colors.border} /></TouchableOpacity>)}
+              {[1, 2, 3, 4, 5].map((n) => <TouchableOpacity key={n} disabled={rated} accessibilityRole="button" accessibilityState={{ selected: n <= rating }} accessibilityLabel={t("dx.stars", { n: String(n) })} onPress={() => setRating(n)} style={{ padding: 6 }}><Feather name="star" size={30} color={n <= rating ? "#F59E0B" : colors.border} /></TouchableOpacity>)}
             </View>
+            {rated ? <Text style={[s.subtitle, { textAlign: "center" }]}>{t("dx.rating_sent")}</Text>
+              : rating > 0 ? <TouchableOpacity accessibilityRole="button" disabled={!!busy} style={s.secondaryBtn} onPress={() => void act("rate", async () => { await ridesApi.rateRide(ride._id, { rating }); setRated(true); })}>{busy === "rate" ? <ActivityIndicator color={colors.primary} /> : <Text style={s.secondaryText}>{t("dx.send_rating")}</Text>}</TouchableOpacity> : null}
             <TouchableOpacity style={s.primaryBtn} onPress={() => router.replace("/(driver)" as any)}><Text style={s.primaryText}>{t("drive.back_dashboard")}</Text></TouchableOpacity>
           </View>
+        ) : null}
+        {status === "cancelled" ? (
+          <View style={s.card}><Text style={s.body}>{ride.cancellationCode === "passenger_no_show" ? t("dx.no_show_done") : t("dx.cancelled_body")}</Text></View>
+        ) : null}
+        {canCancel ? (
+          confirmCancel ? (
+            <View style={[s.card, { gap: 10 }]}>
+              <Text style={s.body}>{t("dx.cancel_q")}</Text>
+              <Text style={s.subtitle}>{status === "arrived" && noShowLeft > 0 ? t("dx.cancel_wait_hint", { time: clock(noShowLeft) }) : t("dx.cancel_body")}</Text>
+              <View style={s.row}>
+                <TouchableOpacity accessibilityRole="button" style={[s.secondaryBtn, { flex: 1 }]} onPress={() => setConfirmCancel(false)}><Text style={s.secondaryText}>{t("dx.keep_trip")}</Text></TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" disabled={!!busy} style={[s.primaryBtn, { flex: 1, backgroundColor: colors.error }]} onPress={() => void act("cancel", async () => { await ridesApi.cancelRide(ride._id, "Driver cancelled"); setConfirmCancel(false); })}>{busy === "cancel" ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>{t("dx.yes_cancel")}</Text>}</TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity accessibilityRole="button" onPress={() => setConfirmCancel(true)} style={{ alignSelf: "center", padding: 10 }}><Text style={{ color: colors.error, fontFamily: "Inter_600SemiBold" }}>{t("dx.cancel_trip")}</Text></TouchableOpacity>
+          )
         ) : null}
         {status === "cancelled" || status === "expired" ? (
           <TouchableOpacity style={s.primaryBtn} onPress={() => router.replace("/(driver)" as any)}><Text style={s.primaryText}>{t("drive.back_dashboard")}</Text></TouchableOpacity>
@@ -243,6 +331,9 @@ export default function ActiveRideScreen() {
     </View>
   );
 }
+
+/** 75 -> "1:15" */
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },

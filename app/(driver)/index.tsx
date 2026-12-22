@@ -29,7 +29,8 @@ import Colors from "@/constants/colors";
 import { useFinanceStore } from "@/store/financeStore";
 import { FINANCE_ENABLED } from "@/constants/features";
 import { useEffect } from "react";
-import { AppAlert, type AlertType } from "@/components/AppAlert";
+import { type AlertType } from "@/components/AppAlert";
+import { useDriverActiveTrip } from "@/hooks/useDriverActiveTrip";
 
 export default function DashboardScreen() {
   const { user, updateUser, riderStatus: cachedRiderStatus } = useAuth();
@@ -42,6 +43,13 @@ export default function DashboardScreen() {
   const [isOnline, setIsOnline] = useState(user?.isOnline === true);
   const [toggling, setToggling] = useState(false);
   const [availabilityFeedback, setAvailabilityFeedback] = useState<{ type: AlertType; title: string; message: string } | null>(null);
+  // Success notes fade on their own; errors stay until the next try.
+  useEffect(() => {
+    if (availabilityFeedback?.type !== "success") return;
+    const timer = setTimeout(() => setAvailabilityFeedback(null), 5000);
+    return () => clearTimeout(timer);
+  }, [availabilityFeedback]);
+  const { trip } = useDriverActiveTrip(true);
 
   const { riskScore, migrationStage, fetchRiskScore, fetchMigrationStage } =
     useFinanceStore();
@@ -120,6 +128,7 @@ export default function DashboardScreen() {
   const streakDays = dashData?.streak ?? 0;
   const walletBalance = walletData?.balance ?? dashData?.wallet ?? 0;
   const todayNet = walletData?.today?.net ?? dashData?.daily_earnings ?? 0;
+  const commissionOwed = Number(walletData?.commissionOwed ?? 0);
 
   const trophies = dashData?.trophies || [];
   const featuresUnlocked = dashData?.features_unlocked || [];
@@ -177,7 +186,7 @@ export default function DashboardScreen() {
             resizeMode="contain"
           />
           <Text style={s.greeting}>{getGreeting()},</Text>
-          <Text style={s.name}>{user?.firstName || "Driver"}!</Text>
+          <Text style={s.name}>{user?.firstName || t("dx.driver")}!</Text>
         </View>
         <View style={s.headerActions}>
           {FINANCE_ENABLED && riskScore && (
@@ -213,6 +222,16 @@ export default function DashboardScreen() {
         </View>
       </View>
 
+      {trip ? (
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: "/active-ride", params: { rideId: trip._id } } as any)} style={[s.tripCard, { backgroundColor: colors.primary }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.tripTitle}>{t("dx.trip_in_progress")}</Text>
+            <Text style={s.tripText} numberOfLines={2}>{t(`dx.trip_status_${trip.rideStatus}`, { place: trip.destination?.name || trip.pickup?.name || "" })}</Text>
+          </View>
+          <View style={s.tripButton}><Text style={[s.tripButtonText, { color: colors.primary }]}>{t("dx.open")}</Text></View>
+        </TouchableOpacity>
+      ) : null}
+
       <CompleteProfileCard />
 
       {/* Availability Toggle */}
@@ -233,8 +252,40 @@ export default function DashboardScreen() {
             ? t("home.available")
             : t("home.not_receiving")}
         </Text>
-        <SlideButton key={isOnline ? "offline" : "online"} label={isOnline ? t("home.go_offline") : t("home.go_online")} icon="power" color={isOnline ? "#EF4444" : "#10B981"} loading={toggling} onConfirm={toggleAvailability} />
+        <SlideButton key={isOnline ? "offline" : "online"} label={isOnline ? t("home.go_offline") : t("home.go_online")} icon="power" color={isOnline ? "#EF4444" : "#10B981"} loading={toggling} disabled={Boolean(trip) && isOnline} onConfirm={toggleAvailability} />
+        {trip && isOnline ? <Text style={[s.availabilityMessage, { marginTop: 10, marginBottom: 0 }]}>{t("dx.offline_after_trip")}</Text> : null}
+        {availabilityFeedback ? (
+          <View accessibilityLiveRegion="polite" style={[s.feedback, { backgroundColor: availabilityFeedback.type === "error" ? `${colors.error}14` : `${colors.success}14` }]}>
+            <Feather name={availabilityFeedback.type === "error" ? "alert-circle" : "check-circle"} size={16} color={availabilityFeedback.type === "error" ? colors.error : colors.success} />
+            <Text style={[s.feedbackText, { color: colors.textPrimary }]}>{availabilityFeedback.title} · {availabilityFeedback.message}</Text>
+          </View>
+        ) : null}
       </View>
+
+      {/* Today: what the driver earned, and what they owe */}
+      <TouchableOpacity accessibilityRole="button" activeOpacity={0.85} onPress={() => router.push("/(driver)/wallet" as any)} style={s.walletCard}>
+        <View style={s.walletRow}>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={s.walletLabel}>{t("dx.today_earned")}</Text>
+            <Text style={[s.walletAmount, { color: todayNet >= 0 ? colors.success : colors.error }]}>{todayNet.toLocaleString()} RWF</Text>
+            <Text style={s.earningsLabel}>{t("dx.today_rides", { n: String(dailyRides), target: String(target) })}</Text>
+          </View>
+          <View style={s.walletRight}>
+            <Text style={s.earningsLabel}>{t("balance")}</Text>
+            <Text style={[s.earningsAmount, { color: colors.textPrimary }]}>{walletBalance.toLocaleString()} RWF</Text>
+          </View>
+        </View>
+        <View style={[s.progressTrack, { marginTop: 12 }]}>
+          <View style={[s.progressFill, { width: `${Math.min((dailyRides / Math.max(1, target)) * 100, 100)}%` }]} />
+        </View>
+        {commissionOwed > 0 ? (
+          <View style={[s.owedRow, { borderTopColor: colors.border }]}>
+            <Feather name="info" size={15} color="#B45309" />
+            <Text style={[s.owedText, { color: colors.textPrimary }]}>{t("dx.owe_short", { amount: commissionOwed.toLocaleString() })}</Text>
+            <Feather name="chevron-right" size={16} color={colors.textSecondary} />
+          </View>
+        ) : null}
+      </TouchableOpacity>
 
       {FINANCE_ENABLED && migrationStage?.currentStage === "repayment_trust" && (
         <View style={s.migrationBanner}>
@@ -246,48 +297,6 @@ export default function DashboardScreen() {
       )}
 
       <GetAppCard variant="card" audience="driver" dismissId="driver-home" style={{ marginBottom: 16 }} />
-
-      {/* Tier Badge */}
-      <View style={[s.tierCard, { borderColor: tierColor }]}>
-        <Feather name="award" size={28} color={tierColor} />
-        <View style={s.tierInfo}>
-          <Text style={[s.tierTitle, { color: tierColor }]}>
-            {currentTier.toUpperCase()} {t("tier")}
-          </Text>
-          <Text style={s.tierSubtitle}>
-            {tierMultiplier}x Earnings Multiplier
-          </Text>
-        </View>
-        {cycleNumber > 0 && (
-          <View style={s.cycleTag}>
-            <Text style={s.cycleText}>{t("home.cycle")} {cycleNumber}</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Wallet Balance */}
-      <View style={s.walletCard}>
-        <View style={s.walletRow}>
-          <View>
-            <Text style={s.walletLabel}>{t("balance")}</Text>
-            <Text style={s.walletAmount}>
-              {walletBalance.toLocaleString()} RWF
-            </Text>
-          </View>
-          <View style={s.walletRight}>
-            <Text style={s.earningsLabel}>{t("home.todays_balance")}</Text>
-            <Text
-              style={[
-                s.earningsAmount,
-                { color: todayNet >= 0 ? "#10B981" : "#E63946" },
-              ]}
-            >
-              {todayNet > 0 ? "+" : ""}
-              {todayNet.toLocaleString()} RWF
-            </Text>
-          </View>
-        </View>
-      </View>
 
       {/* Quick Actions */}
       <View style={s.quickActionsWrapper}>
@@ -419,6 +428,24 @@ export default function DashboardScreen() {
         </View>
       </View>
 
+      {/* Tier Badge */}
+      <View style={[s.tierCard, { borderColor: tierColor }]}>
+        <Feather name="award" size={28} color={tierColor} />
+        <View style={s.tierInfo}>
+          <Text style={[s.tierTitle, { color: tierColor }]}>
+            {currentTier.toUpperCase()} {t("tier")}
+          </Text>
+          <Text style={s.tierSubtitle}>
+            {t("dx.multiplier", { x: String(tierMultiplier) })}
+          </Text>
+        </View>
+        {cycleNumber > 0 && (
+          <View style={s.cycleTag}>
+            <Text style={s.cycleText}>{t("home.cycle")} {cycleNumber}</Text>
+          </View>
+        )}
+      </View>
+
       {/* Stats Grid */}
       <View style={s.statsGrid}>
         <View style={s.statCard}>
@@ -452,7 +479,7 @@ export default function DashboardScreen() {
             style={s.statIcon}
           />
           <Text style={s.statValue}>
-            {streakDays} <Text style={s.statSubValue}>days</Text>
+            {streakDays} <Text style={s.statSubValue}>{t("dx.days")}</Text>
           </Text>
           <Text style={s.statLabel}>{t("streak")}</Text>
         </View>
@@ -505,7 +532,6 @@ export default function DashboardScreen() {
         </View>
       )}
     </ScrollView>
-    <AppAlert visible={Boolean(availabilityFeedback)} type={availabilityFeedback?.type} title={availabilityFeedback?.title || ""} message={availabilityFeedback?.message} onConfirm={() => setAvailabilityFeedback(null)} onCancel={() => setAvailabilityFeedback(null)} />
     </>
   );
 }
@@ -519,6 +545,15 @@ const styles = (colors: any, isDark: boolean) =>
       marginBottom: 24,
     },
     brandLogo: { width: 104, height: 30, marginBottom: 12 },
+    tripCard: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18, padding: 16, marginBottom: 16 },
+    tripTitle: { color: "#fff", fontSize: 16, fontFamily: "Inter_700Bold" },
+    tripText: { color: "#fff", fontSize: 13, fontFamily: "Inter_500Medium", marginTop: 2 },
+    tripButton: { backgroundColor: "#fff", borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
+    tripButtonText: { fontFamily: "Inter_700Bold", fontSize: 14 },
+    owedRow: { flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, marginTop: 14, paddingTop: 12 },
+    owedText: { flex: 1, fontSize: 13, fontFamily: "Inter_600SemiBold" },
+    feedback: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, padding: 10, marginTop: 12 },
+    feedbackText: { flex: 1, fontSize: 13, fontFamily: "Inter_500Medium" },
     greeting: {
       fontSize: 14,
       fontFamily: "Inter_500Medium",

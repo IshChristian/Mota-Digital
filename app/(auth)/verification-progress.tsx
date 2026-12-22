@@ -1,5 +1,7 @@
-import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { SUPPORT_CALL_PHONE, SUPPORT_WHATSAPP_URL, localPhone } from "@/constants/contact";
+import { callNumber } from "@/utils/share";
 import { Feather } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +41,12 @@ export default function VerificationProgress() {
     } finally { setRefreshing(false); }
   }, []);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  // While MOTA reviews, check by itself every minute: no need to keep tapping Refresh.
+  useEffect(() => {
+    if (kycStatus !== "submitted") return;
+    const timer = setInterval(() => void refresh(), 60_000);
+    return () => clearInterval(timer);
+  }, [kycStatus, refresh]);
 
   const kycDetail: Record<string, string> = { approved: t("setup.approved"), submitted: t("setup.submitted"), correction: t("setup.correction"), rejected: t("setup.rejected") };
   // Submitted is not approved: only a staff approval earns the green tick.
@@ -60,13 +68,30 @@ export default function VerificationProgress() {
       <View style={{ flex: 1 }}><Text style={[styles.stepTitle, { color: colors.textPrimary }]}>{step.title}</Text><Text style={{ color: colors.textSecondary }}>{step.detail}</Text></View>
       {step.route && !step.done ? <Feather name="chevron-right" size={20} color={colors.primary} /> : null}
     </TouchableOpacity>)}
+    {kycStatus === "submitted" ? (
+      <View style={[styles.note, { backgroundColor: `${colors.primary}10`, borderColor: `${colors.primary}30` }]} accessibilityLiveRegion="polite">
+        <Feather name="clock" size={18} color={colors.primary} />
+        <Text style={{ flex: 1, color: colors.textPrimary, lineHeight: 20 }}>{t("dx.review_time")}</Text>
+      </View>
+    ) : null}
+    <View style={[styles.help, { borderColor: colors.border }]}>
+      <Text style={[styles.stepTitle, { color: colors.textPrimary }]}>{t("dx.setup_help")}</Text>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <TouchableOpacity accessibilityRole="button" onPress={() => void callNumber(SUPPORT_CALL_PHONE)} style={[styles.helpBtn, { borderColor: colors.border }]}>
+          <Feather name="phone" size={16} color={colors.primary} /><Text style={{ color: colors.textPrimary, fontFamily: "Inter_600SemiBold" }}>{localPhone(SUPPORT_CALL_PHONE)}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={() => void Linking.openURL(SUPPORT_WHATSAPP_URL).catch(() => {})} style={[styles.helpBtn, { borderColor: colors.border }]}>
+          <Feather name="message-circle" size={16} color={colors.success} /><Text style={{ color: colors.textPrimary, fontFamily: "Inter_600SemiBold" }}>WhatsApp</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
     <TouchableOpacity onPress={() => void refresh()} style={[styles.button, { backgroundColor: colors.primary }]} disabled={refreshing}>
       {refreshing ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{t("setup.refresh")}</Text>}
     </TouchableOpacity>
     <TouchableOpacity disabled={refreshing} onPress={async () => {
       setRefreshing(true);
       try { const account = await refreshAccountRef.current(); router.replace(accountContinuation(account) as any); }
-      catch (e:any) { setError(e?.message || "Unable to check your account. Retry before continuing."); }
+      catch (e:any) { setError(e?.message || t("setup.refresh_failed")); }
       finally { setRefreshing(false); }
     }} style={[styles.button, { backgroundColor: colors.primary }]}><Text style={styles.buttonText}>{refreshing ? t("setup.checking") : t("setup.continue")}</Text></TouchableOpacity>
     <TouchableOpacity disabled={signingOut} onPress={signOut} style={styles.secondary}><Text style={{ color: colors.textSecondary }}>{t("setup.sign_out")}</Text></TouchableOpacity>
@@ -81,4 +106,7 @@ const styles = StyleSheet.create({
   stepTitle: { fontFamily: "Inter_600SemiBold", fontSize: 15, marginBottom: 4 },
   button: { borderRadius: 12, padding: 16, alignItems: "center", marginTop: 12 }, buttonText: { color: "#fff", fontFamily: "Inter_700Bold" },
   secondary: { alignItems: "center", padding: 14 },
+  note: { flexDirection: "row", gap: 10, alignItems: "center", borderWidth: 1, borderRadius: 14, padding: 14 },
+  help: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 },
+  helpBtn: { flex: 1, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 12, paddingVertical: 12 },
 });
