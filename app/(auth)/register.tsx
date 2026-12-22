@@ -20,6 +20,7 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RwandaPhoneInput } from "@/components/RwandaPhoneInput";
 import { normalizeRwandaPhone } from "@/utils/rwandaPhone";
+import { GoogleButton } from "@/components/auth/GoogleButton";
 
 export default function RegisterScreen() {
   const { selectedRole } = useLocalSearchParams<{ selectedRole?: string }>();
@@ -36,6 +37,8 @@ export default function RegisterScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showReferral, setShowReferral] = useState(false);
+  const isDriver = formData.role === "driver";
 
   const { login } = useAuth();
   const t = useT();
@@ -58,7 +61,9 @@ export default function RegisterScreen() {
   const getSubmitPhone = () => normalizeRwandaPhone(formData.phone);
 
   const handleRegister = async () => {
-    if (!formData.firstName || !formData.lastName || !formData.phone || !formData.password || !formData.nationalId) {
+    // Passengers need only name, phone and password; they verify just before their first booking.
+    // Drivers still give their national ID here.
+    if (!formData.firstName || !formData.lastName || !formData.phone || !formData.password || (isDriver && !formData.nationalId)) {
       setError(t("auth.fill_required"));
       return;
     }
@@ -66,16 +71,13 @@ export default function RegisterScreen() {
       setError(t("auth.phone_invalid"));
       return;
     }
-    // Passengers confirm an email before their first ride, so it's required for them.
-    if (formData.role !== "driver" && !formData.email.trim()) {
-      setError(t("verify.email_required"));
-      return;
-    }
     setLoading(true);
     setError("");
     try {
       const submitData = {
         ...formData,
+        email: formData.email.trim(),
+        nationalId: isDriver ? formData.nationalId.trim() : "",
         phone: getSubmitPhone(),
         role: formData.role === "driver" ? "driver" : "client"
       };
@@ -137,7 +139,9 @@ export default function RegisterScreen() {
           </Text>
         </View>
 
-        {error ? <Text style={s.errorText}>{error}</Text> : null}
+        {!isDriver ? <View style={{ marginBottom: 20 }}><GoogleButton role="client" onError={setError} divider /></View> : null}
+
+        {error ? <Text accessibilityRole="alert" style={s.errorText}>{error}</Text> : null}
 
         {/* First and last name side by side when there is room (tablets, desktop). */}
         <View style={pairNames ? { flexDirection: "row", gap: 12 } : undefined}>
@@ -172,7 +176,7 @@ export default function RegisterScreen() {
         </View>
 
         <InputField
-          label={t("auth.email")}
+          label={isDriver ? t("auth.email") : t("ux.email_optional")}
           value={formData.email}
           onChangeText={(v: string) => update("email", v)}
           placeholder="jean@example.com"
@@ -180,15 +184,17 @@ export default function RegisterScreen() {
           s={s} colors={colors}
         />
 
-        <InputField
-          label={t("auth.national_id")}
-          value={formData.nationalId}
-          onChangeText={(v: string) => update("nationalId", v)}
-          placeholder="1199880012345678"
-          keyboardType="numeric"
-          required
-          s={s} colors={colors}
-        />
+        {isDriver ? (
+          <InputField
+            label={t("auth.national_id")}
+            value={formData.nationalId}
+            onChangeText={(v: string) => update("nationalId", v)}
+            placeholder="1199880012345678"
+            keyboardType="numeric"
+            required
+            s={s} colors={colors}
+          />
+        ) : null}
         <InputField
           label={t("auth.password")}
           value={formData.password}
@@ -200,13 +206,19 @@ export default function RegisterScreen() {
           setShowPassword={setShowPassword}
           s={s} colors={colors}
         />
-        <InputField
-          label={t("auth.referral")}
-          value={formData.referralCode}
-          onChangeText={(v: string) => update("referralCode", v.trim().toUpperCase())}
-          placeholder="MOTA-XXXX"
-          s={s} colors={colors}
-        />
+        {showReferral || formData.referralCode ? (
+          <InputField
+            label={t("auth.referral")}
+            value={formData.referralCode}
+            onChangeText={(v: string) => update("referralCode", v.trim().toUpperCase())}
+            placeholder="MOTA-XXXX"
+            s={s} colors={colors}
+          />
+        ) : (
+          <TouchableOpacity accessibilityRole="button" onPress={() => setShowReferral(true)} style={{ paddingVertical: 8, marginBottom: 8 }}>
+            <Text style={s.link}>{t("ux.have_invite")}</Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity style={s.button} onPress={handleRegister} disabled={loading}>
           {loading ? (

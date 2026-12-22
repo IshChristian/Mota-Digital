@@ -10,10 +10,11 @@ import { callNumber } from "@/utils/share";
 function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
   const { colors } = useTheme();
   const { wide } = useWideLayout();
+  const t = useT();
   // Phones: a bottom sheet. Wide browsers: a centred dialog instead of a full-width strip.
   return (
     <Modal transparent visible={visible} animationType={wide ? "fade" : "slide"} onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: colors.overlay, justifyContent: wide ? "center" : "flex-end", alignItems: wide ? "center" : "stretch", padding: wide ? 24 : 0 }} onPress={onClose} accessibilityLabel="Close">
+      <Pressable style={{ flex: 1, backgroundColor: colors.overlay, justifyContent: wide ? "center" : "flex-end", alignItems: wide ? "center" : "stretch", padding: wide ? 24 : 0 }} onPress={onClose} accessibilityLabel={t("ux.close")}>
         <Pressable style={[{ backgroundColor: colors.backgroundCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36, gap: 14 }, wide && { width: "100%", maxWidth: 520, borderRadius: 24, paddingBottom: 24 }]} onPress={() => {}}>
           {children}
         </Pressable>
@@ -22,19 +23,20 @@ function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () =
   );
 }
 
-export function CancelSheet({ visible, busy, onKeep, onConfirm }: { visible: boolean; busy: boolean; onKeep: () => void; onConfirm: (reason: string) => void }) {
+export function CancelSheet({ visible, busy, error, onKeep, onConfirm }: { visible: boolean; busy: boolean; error?: string; onKeep: () => void; onConfirm: (reason: string) => void }) {
   const { colors } = useTheme();
   const t = useT();
   const s = rideStyles(colors);
   const [reason, setReason] = useState("");
-  const quick = ["Driver is too far", "Changed my plans", "Wrong pickup point", "Found another ride"];
+  const quick = [t("ux.cancel_too_far"), t("ux.cancel_plans"), t("ux.cancel_wrong_pickup"), t("ux.cancel_other_ride")];
   return (
     <Sheet visible={visible} onClose={onKeep}>
       <Text style={s.title}>{t("trip.cancel_request")}?</Text>
       <View style={[s.row, { flexWrap: "wrap" }]}>
-        {quick.map((q) => <TouchableOpacity key={q} onPress={() => setReason(q)} style={[s.chip, reason === q && s.chipActive]}><Text style={s.chipText}>{q}</Text></TouchableOpacity>)}
+        {quick.map((q) => <TouchableOpacity key={q} accessibilityRole="radio" accessibilityState={{ selected: reason === q }} onPress={() => setReason(q)} style={[s.chip, reason === q && s.chipActive]}><Text style={s.chipText}>{q}</Text></TouchableOpacity>)}
       </View>
       <View style={s.inputBox}><TextInput style={s.input} value={reason} onChangeText={setReason} maxLength={300} placeholder={t("trip.cancel_reason")} placeholderTextColor={colors.textTertiary} /></View>
+      {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
       <View style={s.row}>
         <TouchableOpacity style={[s.secondaryBtn, { flex: 1 }]} onPress={onKeep}><Text style={s.secondaryText}>{t("trip.keep_ride")}</Text></TouchableOpacity>
         <TouchableOpacity style={[s.primaryBtn, { flex: 1 }]} disabled={busy} onPress={() => onConfirm(reason)}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>{t("trip.cancel")}</Text>}</TouchableOpacity>
@@ -81,12 +83,12 @@ export function RatingSheet({ visible, driverName, fare, walletBalance, busy, on
           </TouchableOpacity>
         ))}
       </View>
-      <View style={s.inputBox}><TextInput style={s.input} value={comment} onChangeText={setComment} maxLength={500} placeholder="Anything to share? (optional)" placeholderTextColor={colors.textTertiary} /></View>
+      <View style={s.inputBox}><TextInput style={s.input} value={comment} onChangeText={setComment} maxLength={500} placeholder={t("ux.rating_comment")} placeholderTextColor={colors.textTertiary} /></View>
       {tips.length > 1 ? (
         <>
           <Text style={s.label}>{t("trip.add_tip")}</Text>
           <View style={[s.row, { flexWrap: "wrap" }]}>
-            {tips.map((v) => <TouchableOpacity key={v} onPress={() => setTip(v)} style={[s.chip, tip === v && s.chipActive]}><Text style={s.chipText}>{v ? `${v} RWF` : t("trip.no_tip")}</Text></TouchableOpacity>)}
+            {tips.map((v) => <TouchableOpacity key={v} accessibilityRole="radio" accessibilityState={{ selected: tip === v }} onPress={() => setTip(v)} style={[s.chip, tip === v && s.chipActive]}><Text style={s.chipText}>{v ? `${v} RWF` : t("trip.no_tip")}</Text></TouchableOpacity>)}
           </View>
         </>
       ) : null}

@@ -1,7 +1,13 @@
 export type Coordinate = { latitude: number; longitude: number };
 
 /** A driver on the map (glides between positions) or a tappable request marker. */
-export type MapMarker = Coordinate & { id?: string; label?: string; color?: string; heading?: number | null; highlight?: boolean; selected?: boolean };
+export type MapMarker = Coordinate & {
+  id?: string; label?: string; color?: string; heading?: number | null; highlight?: boolean; selected?: boolean;
+  /** Draws a car or moto icon instead of the heading arrow. */
+  vehicle?: "car" | "moto" | null;
+  /** Taps call onMarkerPress("driver:<id>"). */
+  tappable?: boolean;
+};
 export type MapPlace = Coordinate & { label?: string };
 export type MapPadding = { top?: number; right?: number; bottom?: number; left?: number };
 

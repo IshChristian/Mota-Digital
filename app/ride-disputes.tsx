@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { Text, TextInput, TouchableOpacity, View } from "react-native";
 import { chooseUploadFile } from "@/services/uploadSource";
 import { PassengerSettingsScreen } from "@/components/PassengerSettingsScreen";
@@ -10,7 +11,9 @@ import { uploadToCloudinary } from "@/services/cloudinary";
 export default function RideDisputes() {
   const { colors } = useTheme();
   const [items, setItems] = useState<any[]>([]);
-  const [plateNumber, setPlateNumber] = useState("");
+  // Opened from a ride's "Report a problem": the plate is already known.
+  const { plate } = useLocalSearchParams<{ plate?: string }>();
+  const [plateNumber, setPlateNumber] = useState(plate ? String(plate) : "");
   const [description, setDescription] = useState("");
   const [evidence, setEvidence] = useState<string | null>(null);
   const [evidenceName, setEvidenceName] = useState("");

@@ -77,6 +77,9 @@ export const authApi = {
   register: (data: any) => api.post("/auth/register", data),
   recoverRegistration: (data: { phone: string; password: string }) => api.post("/auth/recover-registration", data),
   login: (data: any) => api.post("/auth/login", data),
+  /** Google sign-in: a known account signs in; a new person gets { needsProfile, profile } until a phone is sent. */
+  google: (data: { idToken: string; phone?: string; role?: "client" | "driver"; firstName?: string; lastName?: string; referralCode?: string }) =>
+    api.post("/auth/google", data),
   verifyOtp: (data: any) => api.post("/auth/verify-otp", data),
   resendOtp: (data: any) => api.post("/auth/resend-otp", data),
   // Free SMS fallback: the user sends "MOTA verify <code>" to MOTA's WhatsApp number.
@@ -458,6 +461,19 @@ export const realtimeApi = {
   }) => api.post("/realtime/location", data),
   getNearbyDrivers: (lat: number, lng: number, radius = 3, vehicleType?: VehicleType) =>
     api.get("/realtime/nearby-drivers", { params: { lat, lng, radius, vehicleType } }),
+  /** What a passenger sees on tapping a vehicle on the map: the vehicle and its rating, nothing about the driver. */
+  getNearbyVehicle: (driverId: string) => api.get<{ data: NearbyVehicle }>(`/realtime/nearby-drivers/${encodeURIComponent(driverId)}/vehicle`),
+};
+
+export type NearbyVehicle = {
+  vehicleType: "car" | "moto" | null;
+  category: "private" | "public" | null;
+  powertrain: "electric" | "diesel" | "petrol" | null;
+  name: string | null;
+  color: string | null;
+  rating: number | null;
+  ratingCount: number;
+  trips: number;
 };
 
 export const productionApi = {

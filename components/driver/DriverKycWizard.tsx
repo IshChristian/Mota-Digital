@@ -238,6 +238,9 @@ export function DriverKycWizard() {
             ))}
           </View>
           {field("plateNumber", "dkyc.f_plateNumber", { autoCapitalize: "characters" })}
+          {field("vehicleName", "ux.f_vehicleName", { autoCapitalize: "words", maxLength: 60 })}
+          {field("vehicleColor", "ux.f_vehicleColor", { autoCapitalize: "words", maxLength: 30 })}
+          <Text style={[s.body, { marginTop: -4 }]}>{t("ux.vehicle_shown_hint")}</Text>
           <Text style={s.label}>{t("kyc.power_type")}</Text>
           <View style={s.kinds}>
             {(["petrol", "diesel", "electric"] as const).map((p) => (

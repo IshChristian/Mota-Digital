@@ -6,6 +6,7 @@ import { useT } from "@/context/I18nContext";
 import { ridesApi, getApiErrorMessage } from "@/services/api";
 import type { CounterOfferEvent, RideView } from "@/hooks/usePassengerRide";
 import { rideStyles } from "./rideStyles";
+import { FindDriverHelp } from "./FindDriverHelp";
 
 type Props = {
   ride: RideView;
@@ -65,28 +66,34 @@ export function SearchingPanel({ ride, notifiedDrivers, offers, onNotified, onDi
         <View key={o.offerId} style={[s.card, s.row]}>
           <View style={{ flex: 1 }}>
             <Text style={s.body}>{o.driver.firstName} · ★ {o.driver.rating?.toFixed(1) ?? "—"}</Text>
-            <Text style={s.subtitle}>{o.driver.plate} {o.driver.distanceKm != null ? `· ${o.driver.distanceKm} km away` : ""}</Text>
+            <Text style={s.subtitle}>{o.driver.plate}{o.driver.distanceKm != null ? ` · ${t("ux.km_away", { km: String(o.driver.distanceKm) })}` : ""}</Text>
           </View>
           <Text style={[s.body, { fontFamily: "Inter_700Bold" }]}>{o.amount.toLocaleString()}</Text>
           <TouchableOpacity accessibilityRole="button" disabled={!!busy} onPress={() => accept(o)} style={[s.primaryBtn, { minHeight: 40, paddingHorizontal: 14 }]}>
             {busy === o.offerId ? <ActivityIndicator color="#fff" /> : <Text style={[s.primaryText, { fontSize: 14 }]}>{t("trip.accept_offer")}</Text>}
           </TouchableOpacity>
-          <TouchableOpacity accessibilityLabel="Dismiss offer" onPress={() => onDismissOffer(o.offerId)}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.dismiss_offer")} onPress={() => onDismissOffer(o.offerId)}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
         </View>
       ))}
 
+      {!offers.length ? (
+        <Text style={s.subtitle}>{elapsed >= 45 && ride.fare < max ? t("ux.search_slow_hint") : t("ux.search_wait_hint")}</Text>
+      ) : null}
+
       {ride.fare < max ? (
-        <View style={s.card}>
+        <View style={[s.card, elapsed >= 45 && !offers.length && { borderColor: colors.primary, borderWidth: 1.5 }]}>
           <Text style={s.subtitle}>{t("trip.raise_offer")}</Text>
           <View style={[s.row, { marginTop: 10 }]}>
             {[100, 200, 500].filter((by) => ride.fare + by <= max || by === 100).map((by) => (
-              <TouchableOpacity key={by} disabled={!!busy} onPress={() => raise(by)} style={[s.chip, { flex: 1 }]}>
+              <TouchableOpacity key={by} accessibilityRole="button" disabled={!!busy} onPress={() => raise(by)} style={[s.chip, { flex: 1 }]}>
                 {busy === `raise${by}` ? <ActivityIndicator color={colors.primary} /> : <Text style={s.chipText}>+{Math.min(by, max - ride.fare)}</Text>}
               </TouchableOpacity>
             ))}
           </View>
         </View>
       ) : null}
+
+      <FindDriverHelp />
 
       {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
       <TouchableOpacity accessibilityRole="button" onPress={onCancel} style={s.secondaryBtn}><Text style={s.secondaryText}>{t("trip.cancel_request")}</Text></TouchableOpacity>

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Image, PanResponder, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/context/ThemeContext";
@@ -23,6 +23,8 @@ import { VerifyToRideCard, usePassengerVerification } from "@/components/passeng
 import { SearchingPanel } from "@/components/passenger/ride/SearchingPanel";
 import { TripPanel } from "@/components/passenger/ride/TripPanel";
 import { CancelSheet, RatingSheet, SosSheet } from "@/components/passenger/ride/RideModals";
+import { RetryPanel, type RetryReason } from "@/components/passenger/ride/RetryPanel";
+import { VehicleCard } from "@/components/passenger/ride/VehicleCard";
 
 const KIGALI = { latitude: -1.9536, longitude: 30.0606 };
 type Point = { latitude: number; longitude: number };
@@ -45,6 +47,25 @@ export default function PassengerHomeScreen() {
   const [destination, setDestination] = useState<Place | null>(null);
   const [rideType, setRideType] = useState<"ride" | "parcel">("ride");
   const pickup: Place = pickupOverride ?? { name: gpsName, ...(gps ?? KIGALI) };
+  // "Choose pickup on the map": the next tap on the map sets the pickup instead of the destination.
+  const [pickOnMap, setPickOnMap] = useState(false);
+
+  // "Book again" from ride history opens here with the destination filled in.
+  const params = useLocalSearchParams<{ toName?: string; toLat?: string; toLng?: string }>();
+  useEffect(() => {
+    const latitude = Number(params.toLat), longitude = Number(params.toLng);
+    if (!params.toLat || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    setDestination({ name: params.toName || t("ux.pinned_location"), latitude, longitude });
+    router.setParams({ toName: undefined, toLat: undefined, toLng: undefined } as any);
+  }, [params.toLat, params.toLng]);
+
+  // Short confirmations in place of pop-ups ("Saved as Home", "Ride scheduled"…).
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // Name the GPS pickup once (and again if the passenger moves ~300 m).
   const namedAt = useRef<Point | null>(null);
@@ -83,23 +104,28 @@ export default function PassengerHomeScreen() {
         if (!active) return;
         const list = res.data?.data?.options ?? [];
         if (list.length) setOptions(list);
-        else setOptionsError("Prices are unavailable right now. Try again in a moment.");
+        else setOptionsError(t("ux.prices_unavailable"));
       })
       .catch((e) => active && setOptionsError(getApiErrorMessage(e)));
-    walletApi.getBalance().then((res) => active && setWalletBalance(Number(res.data?.balance ?? 0))).catch(() => {});
     return () => { active = false; };
   }, [tripKey, quotePickupKey]);
+  // The wallet balance is shown on the home panel, so it is fresh whenever the screen is opened.
+  const loadBalance = useCallback(() => walletApi.getBalance().then((res) => setWalletBalance(Number(res.data?.balance ?? 0))).catch(() => {}), []);
+  useFocusEffect(useCallback(() => { void loadBalance(); }, [loadBalance]));
+  const openWallet = () => router.push({ pathname: "/(passenger)/wallet", params: { deposit: "1" } } as any);
 
   // ─── Nearby drivers while planning (coarse positions from the server) ──────
   // ─── Available drivers around the pickup, refreshed every few seconds so they're seen moving ──
-  const [nearby, setNearby] = useState<Array<Point & { id: string; heading?: number | null }>>([]);
+  const [nearby, setNearby] = useState<Array<Point & { id: string; heading?: number | null; vehicle?: "car" | "moto" | null }>>([]);
+  // The vehicle a passenger tapped on the map (its driver's id), shown in a small card.
+  const [vehicleId, setVehicleId] = useState<string | null>(null);
   const nearKey = `${pickup.latitude.toFixed(3)},${pickup.longitude.toFixed(3)}`;
   const searchingDrivers = !ride || ride.rideStatus === "searching" || ride.rideStatus === "requested";
   useEffect(() => {
     if (!searchingDrivers || (!gps && !pickupOverride)) { setNearby([]); return; }
     let active = true;
     const load = () => realtimeApi.getNearbyDrivers(pickup.latitude, pickup.longitude, 5)
-      .then((res) => active && setNearby((res.data?.data || []).map((d: any, i: number) => ({ id: String(d.id ?? i), latitude: Number(d.latitude), longitude: Number(d.longitude), heading: d.heading ?? null }))))
+      .then((res) => active && setNearby((res.data?.data || []).map((d: any, i: number) => ({ id: String(d.id ?? i), latitude: Number(d.latitude), longitude: Number(d.longitude), heading: d.heading ?? null, vehicle: d.vehicleType === "car" || d.vehicleType === "moto" ? d.vehicleType : null }))))
       .catch(() => {});
     load();
     const timer = setInterval(load, 5_000);
@@ -122,7 +148,7 @@ export default function PassengerHomeScreen() {
   const driverRoute = useRoadRoute(driverPoint, driverTarget, 0.2);
   const eta = remaining(driverRoute, driverPoint, driverTarget);
 
-  // MoMo ride payments are switched on server-side (FINANCIAL_WRITES_ENABLED); hide them when off.
+  // MoMo is no longer offered when booking; this only matters for rides booked with it earlier.
   const [momoAvailable, setMomoAvailable] = useState(false);
   useEffect(() => {
     productionApi.status().then((res) => setMomoAvailable(res.data?.data?.features?.momoRidePayments === true)).catch(() => setMomoAvailable(false));
@@ -130,58 +156,97 @@ export default function PassengerHomeScreen() {
 
   // ─── Requesting ────────────────────────────────────────────────────────────
   const [submitting, setSubmitting] = useState(false);
-  // Email confirmed + ID submitted before booking (the backend enforces it too).
+  const [requestError, setRequestError] = useState("");
+  // New passengers plan a trip and see prices freely; email + ID are asked for only when they
+  // tap Request (the backend enforces the same rule with 403 VERIFY_TO_RIDE).
   const verification = usePassengerVerification();
-  const request = async (choice: TripChoice) => {
-    if (!destination) return;
-    setSubmitting(true);
+  const [verifyPrompt, setVerifyPrompt] = useState(false);
+  useEffect(() => {
+    if (verifyPrompt && verification.needs && !verification.blocked) {
+      setVerifyPrompt(false);
+      setNotice(t("ux.verified_now_request"));
+    }
+  }, [verifyPrompt, verification.blocked, verification.needs]);
+
+  // The last trip asked for, so "Try again" works after no driver answered or the driver cancelled.
+  type TripRequest = { pickup: Place; destination: Place; rideType: "ride" | "parcel"; choice: TripChoice };
+  const lastRequest = useRef<TripRequest | null>(null);
+  const [retry, setRetry] = useState<null | { reason: RetryReason; trip: TripRequest; maxFare?: number }>(null);
+  const [retryError, setRetryError] = useState("");
+
+  const submitRide = async (req: TripRequest): Promise<string | null> => {
     try {
       const res = await ridesApi.requestRide({
-        pickup, destination,
-        vehicleType: choice.vehicleType,
-        rideType,
-        parcel: choice.parcel,
-        offeredFare: choice.offer,
+        pickup: req.pickup, destination: req.destination,
+        vehicleType: req.choice.vehicleType,
+        rideType: req.rideType,
+        parcel: req.choice.parcel,
+        offeredFare: req.choice.offer,
         backupDrivers: 3,
-        passengers: choice.passengers,
-        paymentMethod: choice.paymentMethod,
-        ...(choice.scheduledAt ? kigaliParts(choice.scheduledAt) : {}),
+        passengers: req.choice.passengers,
+        paymentMethod: req.choice.paymentMethod,
+        ...(req.choice.scheduledAt ? kigaliParts(req.choice.scheduledAt) : {}),
       });
       const data = res.data?.data;
+      lastRequest.current = req;
       if (data?.rideStatus === "scheduled") {
-        Alert.alert("Ride scheduled", "We'll remind you an hour before and start finding a driver 15 minutes ahead.", [
-          { text: "View ride", onPress: () => router.push({ pathname: "/(passenger)/ride-details/[id]", params: { id: data.rideId } } as any) },
-          { text: "OK" },
-        ]);
+        setNotice(t("ux.ride_scheduled"));
         resetPlanning();
       } else {
         trip.setNotifiedDrivers(data?.notifiedDrivers ?? 0);
         await trip.refresh();
       }
+      return null;
     } catch (e: any) {
       const body = e?.response?.data;
-      if (e?.response?.status === 409 && body?.rideId) { await trip.refresh(); return; } // already had a ride: show it
-      if (body?.code === "VERIFY_TO_RIDE") { await verification.refresh(); return; } // the card explains what's missing
-      if (body?.code === "INSUFFICIENT_WALLET_BALANCE") {
-        Alert.alert("Wallet balance too low", getApiErrorMessage(e), [{ text: "Top up", onPress: () => router.push("/(passenger)/wallet" as any) }, { text: "OK" }]);
-        return;
-      }
-      Alert.alert("Ride request failed", getApiErrorMessage(e));
-    } finally {
-      setSubmitting(false);
+      if (e?.response?.status === 409 && body?.rideId) { await trip.refresh(); return null; } // already had a ride: show it
+      if (body?.code === "VERIFY_TO_RIDE") { await verification.refresh(); setVerifyPrompt(true); return null; }
+      if (body?.code === "INSUFFICIENT_WALLET_BALANCE") return t("ux.wallet_short_server");
+      return getApiErrorMessage(e);
     }
   };
-  const resetPlanning = () => { setDestination(null); setOptions(null); setRideType("ride"); };
-  useEffect(() => { if (ride) resetPlanning(); }, [ride?._id]);
+
+  const request = async (choice: TripChoice) => {
+    if (!destination) return;
+    setRequestError("");
+    if (verification.blocked) { setVerifyPrompt(true); return; }
+    setSubmitting(true);
+    const error = await submitRide({ pickup, destination, rideType, choice });
+    setSubmitting(false);
+    if (error) setRequestError(error);
+  };
+
+  const retryRide = async (fare: number) => {
+    if (!retry) return;
+    setRetryError("");
+    setSubmitting(true);
+    const error = await submitRide({ ...retry.trip, choice: { ...retry.trip.choice, offer: fare, scheduledAt: null } });
+    setSubmitting(false);
+    if (error) setRetryError(error);
+    else setRetry(null);
+  };
+  const changeRetryTrip = () => {
+    if (!retry) return;
+    setPickupOverride(retry.trip.pickup);
+    setRideType(retry.trip.rideType);
+    setDestination(retry.trip.destination);
+    setRetry(null);
+  };
+
+  const resetPlanning = () => { setDestination(null); setOptions(null); setRideType("ride"); setVerifyPrompt(false); setRequestError(""); };
+  useEffect(() => { if (ride) { resetPlanning(); setRetry(null); } }, [ride?._id]);
+  useEffect(() => { setRequestError(""); }, [destination?.latitude, destination?.longitude]);
 
   // ─── Cancel / SOS / rating ─────────────────────────────────────────────────
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState("");
   const cancel = async (reason: string) => {
     if (!ride) return;
     setCancelBusy(true);
+    setCancelError("");
     try { await ridesApi.cancelRide(ride._id, reason); setCancelOpen(false); await trip.refresh(); }
-    catch (e) { Alert.alert("Couldn't cancel", getApiErrorMessage(e)); }
+    catch (e) { setCancelError(getApiErrorMessage(e)); }
     finally { setCancelBusy(false); }
   };
   const [sosOpen, setSosOpen] = useState(false);
@@ -191,8 +256,8 @@ export default function PassengerHomeScreen() {
     try {
       const res = await productionApi.createSafetyEvent({ rideId: ride?._id, type: "sos", category: "active_ride", location: gps ? { ...gps, capturedAt: new Date().toISOString() } : undefined });
       setSosOpen(false);
-      Alert.alert("SOS sent", t("trip.sos_sent", { count: String(res.data?.data?.contactsNotified ?? 0) }));
-    } catch (e) { Alert.alert("SOS failed — call 112", getApiErrorMessage(e)); }
+      Alert.alert(t("ux.sos_sent_title"), t("trip.sos_sent", { count: String(res.data?.data?.contactsNotified ?? 0) }));
+    } catch (e) { Alert.alert(t("ux.sos_failed_title"), getApiErrorMessage(e)); }
     finally { setSosBusy(false); }
   };
 
@@ -201,7 +266,20 @@ export default function PassengerHomeScreen() {
   useEffect(() => {
     if (!finished) return;
     if (finished.rideStatus === "cancelled" || finished.rideStatus === "expired") {
-      Alert.alert(finished.rideStatus === "expired" ? "No driver found" : "Ride cancelled", finished.rideStatus === "expired" ? "No driver accepted in time. Try again or raise your offer." : "This ride was cancelled.");
+      const cancelledBy = String((finished.cancelledBy as any)?._id ?? finished.cancelledBy ?? "");
+      const byMe = finished.rideStatus === "cancelled" && (!cancelledBy || cancelledBy === String(user?.id));
+      if (byMe) setNotice(t("ux.you_cancelled"));
+      else {
+        // Retry with what was asked for; after an app restart, rebuild it from the ride itself.
+        const tripAsked: TripRequest = lastRequest.current && lastRequest.current.destination.latitude === finished.destination.latitude
+          ? lastRequest.current
+          : {
+            pickup: finished.pickup, destination: finished.destination, rideType: finished.rideType || "ride",
+            choice: { vehicleType: finished.vehicleType, offer: finished.fare, passengers: finished.passengers || 1, paymentMethod: finished.paymentMethod === "wallet" ? "wallet" : "cash", scheduledAt: null },
+          };
+        setRetryError("");
+        setRetry({ reason: finished.rideStatus === "expired" ? "expired" : "driver_cancelled", trip: { ...tripAsked, choice: { ...tripAsked.choice, offer: finished.fare } }, maxFare: finished.maximumFare });
+      }
       trip.clearFinished();
     }
   }, [finished?._id, finished?.rideStatus]);
@@ -211,15 +289,15 @@ export default function PassengerHomeScreen() {
     try {
       const res = await ridesApi.rateRide(finished._id, { rating, comment: comment || undefined, tip: tip || undefined });
       trip.clearFinished();
-      if (res.data?.tipError) Alert.alert("Rating saved", `Your tip wasn't sent: ${res.data.tipError}`);
+      setNotice(res.data?.tipError ? t("ux.rating_saved_tip_failed", { reason: String(res.data.tipError) }) : t("ux.thanks_rating"));
     }
-    catch (e) { Alert.alert("Couldn't save rating", getApiErrorMessage(e)); }
+    catch (e) { setNotice(getApiErrorMessage(e)); }
     finally { setRatingBusy(false); }
   };
   const saveFinishedPlace = async (label: "Home" | "Work") => {
     if (!finished) return;
-    try { await placesApi.save({ label, ...finished.destination }); Alert.alert("Saved", `${finished.destination.name} saved as ${label}.`); }
-    catch (e) { Alert.alert("Couldn't save place", getApiErrorMessage(e)); }
+    try { await placesApi.save({ label, ...finished.destination }); setNotice(t("ux.saved_as", { label: t(label === "Home" ? "trip.home" : "trip.work") })); }
+    catch (e) { setNotice(getApiErrorMessage(e)); }
   };
 
   // ─── Map content ───────────────────────────────────────────────────────────
@@ -232,15 +310,29 @@ export default function PassengerHomeScreen() {
   }, [options, routeInfo, destination?.latitude, ride?._id, driverRoute, Boolean(driverPoint)]);
   const mapDrivers = ride && driverPoint
     ? [{ ...driverPoint, id: "assigned", heading: ride.driver?.lastLocation?.heading ?? null, label: ride.driver?.firstName, highlight: true, color: "#84cc16" }]
-    : searchingDrivers ? nearby : [];
+    : searchingDrivers ? nearby.map((d) => ({ ...d, tappable: !ride, selected: d.id === vehicleId })) : [];
   const mapCenter = ride ? (onTrip && driverPoint ? driverPoint : ride.pickup) : pickup;
   const [recenter, setRecenter] = useState(0);
   const fitKey = ride
     ? `ride:${ride._id}:${ride.rideStatus}:${driverPoint ? 1 : 0}:${recenter}`
     : `plan:${gps ? 1 : 0}:${nearby.length ? 1 : 0}:${pickupOverride ? `${pickupOverride.latitude},${pickupOverride.longitude}` : ""}:${destination ? `${destination.latitude},${destination.longitude}` : ""}:${route.length > 2 ? 1 : 0}:${recenter}`;
+  const onMarkerPress = (id: string) => {
+    if (ride || !id.startsWith("driver:")) return;
+    setVehicleId(id.slice("driver:".length));
+  };
+  // Close the card once the vehicle leaves the map or a trip starts.
+  useEffect(() => {
+    if (vehicleId && (ride || !nearby.some((d) => d.id === vehicleId))) setVehicleId(null);
+  }, [vehicleId, ride?._id, nearby]);
   const onMapPress = async (point: Point) => {
     if (ride) return;
-    setDestination({ name: await nameForPoint(point, "Pinned location"), ...point });
+    if (vehicleId) { setVehicleId(null); return; }
+    if (pickOnMap) {
+      setPickOnMap(false);
+      setPickupOverride({ name: await nameForPoint(point, t("ux.pinned_pickup")), ...point });
+      return;
+    }
+    setDestination({ name: await nameForPoint(point, t("ux.pinned_location")), ...point });
   };
 
   // ─── Bottom sheet ──────────────────────────────────────────────────────────
@@ -252,7 +344,8 @@ export default function PassengerHomeScreen() {
   // The drag sets the sheet's maximum height; a short panel simply stays its own size.
   const { height: windowHeight } = useWindowDimensions();
   const sheetMax = Math.round(windowHeight * 0.88);
-  const sheetDefault = Math.round(windowHeight * 0.68);
+  // Choosing a ride needs more room (vehicle, price, payment, Request); the map stays visible above.
+  const sheetDefault = Math.round(windowHeight * (destination && !ride && !retry ? 0.84 : 0.68));
   const PEEK = 64 + Math.max(insets.bottom, 16);
   const sheetLimit = useRef(new Animated.Value(sheetDefault)).current;
   const dragStart = useRef(0);
@@ -311,14 +404,23 @@ export default function PassengerHomeScreen() {
         : ride?.rideStatus === "searching" || ride?.rideStatus === "requested" ? (
           <SearchingPanel ride={ride} notifiedDrivers={trip.notifiedDrivers} offers={trip.offers} onNotified={trip.setNotifiedDrivers} onDismissOffer={trip.dismissOffer} onChanged={trip.refresh} onCancel={() => setCancelOpen(true)} />
         ) : ride ? (
-          <TripPanel ride={ride} momoAvailable={momoAvailable} onChanged={trip.refresh} onCancel={() => setCancelOpen(true)} onSos={() => setSosOpen(true)} />
-        ) : verification.blocked && verification.needs ? (
-          <VerifyToRideCard needs={verification.needs} />
+          <TripPanel ride={ride} momoAvailable={momoAvailable} etaMin={toPickup && eta ? eta.min : null} onChanged={trip.refresh} onCancel={() => { setCancelError(""); setCancelOpen(true); }} onSos={() => setSosOpen(true)} />
+        ) : retry ? (
+          <RetryPanel reason={retry.reason} destinationName={retry.trip.destination.name} fare={retry.trip.choice.offer} maxFare={retry.maxFare} busy={submitting} error={retryError}
+            onRetry={(fare) => void retryRide(fare)} onChange={changeRetryTrip} onClose={() => setRetry(null)} />
         ) : destination ? (
-          <TripOptionsPanel route={routeInfo} destinationName={destination.name} rideType={rideType} options={options} optionsError={optionsError} walletBalance={walletBalance}
-            preferredPayment={user?.preferredPayment === "MOMO" && momoAvailable ? "momo" : "cash"} momoAvailable={momoAvailable} submitting={submitting} onBack={() => setDestination(null)} onSubmit={request} />
+          <>
+            {verifyPrompt && verification.needs ? <VerifyToRideCard needs={verification.needs} onBack={() => setVerifyPrompt(false)} /> : null}
+            {/* Kept mounted while verifying, so the chosen vehicle and price are still there afterwards. */}
+            <View style={{ display: verifyPrompt && verification.needs ? "none" : "flex" }}>
+              <TripOptionsPanel destinationName={destination.name} pickupName={pickupOverride ? pickup.name : `${t("trip.current_location")} · ${pickup.name}`} rideType={rideType} options={options} optionsError={optionsError} walletBalance={walletBalance}
+                preferredPayment={user?.preferredPayment === "WALLET" ? "wallet" : "cash"} submitting={submitting} submitError={requestError}
+                onBack={() => setDestination(null)} onChangePickup={() => setPickOnMap(true)} onTopUp={openWallet} onSubmit={request} />
+            </View>
+          </>
         ) : (
-          <WhereToPanel pickup={pickup} pickupIsGps={!pickupOverride} near={gps ?? KIGALI} rideType={rideType} onRideType={setRideType} onPickup={setPickupOverride} onDestination={setDestination} />
+          <WhereToPanel pickup={pickup} pickupIsGps={!pickupOverride} near={gps ?? KIGALI} rideType={rideType} walletBalance={walletBalance} onRideType={setRideType} onPickup={setPickupOverride}
+            onPickPickupOnMap={() => setPickOnMap(true)} onDestination={setDestination} onTopUp={openWallet} onNotice={setNotice} />
         )}
     </>
   );
@@ -327,6 +429,24 @@ export default function PassengerHomeScreen() {
       <Feather name="alert-triangle" size={16} color="#fff" />
       <Text style={s.bannerText}>{t(locationIssue === "denied" ? "live.location_denied" : locationIssue === "insecure" ? "live.location_insecure" : "live.location_off")}</Text>
       <TouchableOpacity accessibilityRole="button" onPress={live.retry}><Text style={[s.bannerText, { textDecorationLine: "underline", flex: 0 }]}>{t("drive.retry")}</Text></TouchableOpacity>
+    </View>
+  ) : null;
+  const pickBanner = pickOnMap && !ride ? (
+    <View accessibilityRole="alert" style={[s.pickBanner, layout.wide ? s.bannerWide : { top: insets.top + 64 }]}>
+      <Feather name="map-pin" size={16} color="#fff" />
+      <Text style={s.bannerText}>{t("ux.tap_map_pickup")}</Text>
+      <TouchableOpacity accessibilityRole="button" onPress={() => setPickOnMap(false)}><Text style={[s.bannerText, { textDecorationLine: "underline", flex: 0 }]}>{t("cancel")}</Text></TouchableOpacity>
+    </View>
+  ) : null;
+  const noticeToast = notice ? (
+    <View accessibilityLiveRegion="polite" pointerEvents="none" style={[s.toast, layout.wide ? s.bannerWide : { top: insets.top + (pickBanner || locationBanner ? 120 : 64) }]}>
+      <Feather name="check-circle" size={16} color="#fff" />
+      <Text style={s.bannerText}>{notice}</Text>
+    </View>
+  ) : null;
+  const vehicleCard = vehicleId && !ride ? (
+    <View style={layout.wide ? [s.bannerWide, { position: "absolute", top: 80 }] : { position: "absolute", left: 16, right: 16, bottom: sheetHeight + 72 }}>
+      <VehicleCard driverId={vehicleId} onClose={() => setVehicleId(null)} />
     </View>
   ) : null;
   const driversChip = !ride && !destination ? (
@@ -352,17 +472,17 @@ export default function PassengerHomeScreen() {
   const map = (
     <MapCanvas center={mapCenter} me={gps} pickup={ride || pickupOverride ? { ...(ride ? ride.pickup : pickup), label: t("live.pickup") } : null}
       destination={ride ? { ...ride.destination, label: ride.destination.name } : destination ? { ...destination, label: destination.name } : null}
-      route={route} drivers={mapDrivers} onPress={onMapPress} fitKey={fitKey} padding={mapPadding} zoomControls={layout.wide} fitDrivers={!ride && !destination} />
+      route={route} drivers={mapDrivers} onPress={onMapPress} onMarkerPress={onMarkerPress} fitKey={fitKey} padding={mapPadding} zoomControls={layout.wide} fitDrivers={!ride && !destination} />
   );
 
   // Cancel, SOS and rating sheets: needed by both the phone and the wide layout.
   const sheets = (
     <>
-        <CancelSheet visible={cancelOpen} busy={cancelBusy} onKeep={() => setCancelOpen(false)} onConfirm={cancel} />
+        <CancelSheet visible={cancelOpen} busy={cancelBusy} error={cancelError} onKeep={() => setCancelOpen(false)} onConfirm={cancel} />
         <SosSheet visible={sosOpen} busy={sosBusy} hasContacts={Boolean(user?.emergencyContacts?.length)} onClose={() => setSosOpen(false)} onSend={sendSos} />
         <RatingSheet
           visible={finished?.rideStatus === "completed" && !finished.passengerRating}
-          driverName={finished?.driver?.firstName || "your driver"}
+          driverName={finished?.driver?.firstName || t("ux.your_driver")}
           fare={finished?.fare || 0}
           walletBalance={walletBalance}
           busy={ratingBusy}
@@ -386,7 +506,7 @@ export default function PassengerHomeScreen() {
               <Text style={s.panelTitle} numberOfLines={1}>{user?.firstName ? t("live.hi", { name: user.firstName }) : "MOTA"}</Text>
               {driversChip ? <Text style={s.panelSub}>{nearby.length ? t("live.drivers_nearby", { count: String(nearby.length) }) : t("live.no_drivers_nearby")}</Text> : null}
             </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open my rides" style={s.roundBtnFlat} onPress={() => router.push("/(passenger)/rides")}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.open_my_rides")} style={s.roundBtnFlat} onPress={() => router.push("/(passenger)/rides")}>
               <Feather name="list" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           </View>
@@ -397,6 +517,9 @@ export default function PassengerHomeScreen() {
           </ScrollView>
         </View>
         {locationBanner}
+        {pickBanner}
+        {noticeToast}
+        {vehicleCard}
         <View style={s.wideMapButtons}>{locateButton}</View>
         {sheets}
       </View>
@@ -412,20 +535,23 @@ export default function PassengerHomeScreen() {
           {user?.avatarUrl ? <Image source={{ uri: user.avatarUrl }} style={s.avatar} /> : <Feather name="user" size={20} color={colors.primary} />}
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 8 }}>{driversChip}</View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open my rides" style={s.roundBtn} onPress={() => router.push("/(passenger)/rides")}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.open_my_rides")} style={s.roundBtn} onPress={() => router.push("/(passenger)/rides")}>
           <Feather name="list" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
       </View>
       {locationBanner}
+      {pickBanner}
+      {noticeToast}
 
       <View style={[s.floating, { bottom: sheetHeight + 12 }]} pointerEvents="box-none">
         <View style={{ flex: 1 }}>{etaCard}</View>
         {locateButton}
       </View>
+      {vehicleCard}
 
       <Animated.View onLayout={(e: LayoutChangeEvent) => setSheetHeight(e.nativeEvent.layout.height)} style={[s.sheet, { maxHeight: sheetLimit, paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View {...drag.panHandlers} style={s.dragZone}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={collapsed ? "Expand ride panel" : "Collapse ride panel to see the map"} accessibilityHint="Drag up or down to resize" onPress={toggleSheet} style={s.handleArea}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={collapsed ? t("ux.expand_panel") : t("ux.collapse_panel")} accessibilityHint={t("ux.drag_hint")} onPress={toggleSheet} style={s.handleArea}>
             <View style={s.handle} />
             {collapsed ? <Text style={s.collapsedText} numberOfLines={1}>{summary}</Text> : null}
           </TouchableOpacity>
@@ -447,6 +573,8 @@ const styles = (c: ReturnType<typeof useTheme>["colors"]) => StyleSheet.create({
   avatar: { width: 46, height: 46 },
   banner: { position: "absolute", left: 16, right: 16, backgroundColor: "#B45309", borderRadius: 12, padding: 10, flexDirection: "row", gap: 8, alignItems: "center" },
   bannerText: { color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12, flex: 1 },
+  pickBanner: { position: "absolute", left: 16, right: 16, backgroundColor: c.primary, borderRadius: 12, padding: 12, flexDirection: "row", gap: 8, alignItems: "center" },
+  toast: { position: "absolute", left: 16, right: 16, backgroundColor: "#111827", borderRadius: 12, padding: 12, flexDirection: "row", gap: 8, alignItems: "center", opacity: 0.95 },
   bannerWide: { top: 16, left: undefined, right: 16, width: 380 },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: c.backgroundCard, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 8, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 6, elevation: 3 },
   chipDot: { width: 8, height: 8, borderRadius: 4 },

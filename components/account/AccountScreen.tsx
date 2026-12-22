@@ -112,9 +112,9 @@ export function AccountScreen({ role }: { role: Role }) {
       ] },
     ] : [
       { title: t("account.section_money"), rows: [
+        // Rides are paid in cash or from the wallet, so there is no separate payment-methods page.
         { icon: "credit-card", label: t("account.wallet"), path: "/(passenger)/wallet" },
         { icon: "truck", label: t("move.brand"), path: "/move" },
-        { icon: "dollar-sign", label: t("account.payment_methods"), path: "/(passenger)/profile/payment-methods" },
         { icon: "gift", label: t("account.invite"), path: "/referrals" },
       ] },
     ];
@@ -124,24 +124,22 @@ export function AccountScreen({ role }: { role: Role }) {
       { icon: "globe", label: t("account.language"), detail: languageLabel, onPress: () => setSheet("language") },
     ] },
     { title: t("account.section_account"), rows: [
+      ...(role === "client" ? [{ icon: "star" as Icon, label: t("account.saved_places"), path: "/(passenger)/profile/places" }] : []),
       { icon: "user", label: t("account.personal_info"), path: role === "client" ? "/(passenger)/profile/personal-info" : "/driver-profile/personal-info" },
-      ...(role === "client" ? [
-        { icon: "check-circle" as Icon, label: t("account.verification"), path: "/(passenger)/profile/kyc" },
-        { icon: "star" as Icon, label: t("account.saved_places"), path: "/(passenger)/profile/places" },
-      ] : []),
+      ...(role === "client" ? [{ icon: "check-circle" as Icon, label: t("account.verification"), path: "/(passenger)/profile/kyc" }] : []),
       { icon: "bell", label: t("account.notifications"), path: "/notification-settings" },
     ] },
     ...roleSections,
     { title: t("account.section_safety"), rows: [
       { icon: "shield" as Icon, label: t("account.safety_contacts"), path: "/safety-contacts" },
       ...(role === "client" ? [{ icon: "alert-circle" as Icon, label: t("account.disputes"), path: "/ride-disputes" }] : []),
-      { icon: "smartphone", label: t("account.sessions"), path: "/sessions" },
       { icon: "lock", label: t("account.security"), path: "/security" },
+      { icon: "smartphone", label: t("account.sessions"), path: "/sessions" },
     ] },
     { title: t("account.section_support"), rows: [
       { icon: "help-circle", label: t("account.help"), path: "/info/help" },
       { icon: "phone", label: t("account.contact"), path: "/info/contact" },
-      { icon: "search", label: t("account.search"), path: "/search" },
+      ...(role === "driver" ? [{ icon: "search" as Icon, label: t("account.search"), path: "/search" }] : []),
     ] },
     { title: t("account.section_legal"), rows: [
       { icon: "info", label: t("account.about"), path: "/info/about" },
@@ -151,7 +149,7 @@ export function AccountScreen({ role }: { role: Role }) {
     ] },
   ];
 
-  const needsVerification = role === "client" && (user?.kycLevel !== "full" || (!!user?.email && !user?.isEmailVerified));
+  const needsVerification = role === "client" && (user?.kycLevel !== "full" || !user?.isEmailVerified);
 
   const profileCard = (
     <View style={[s.card, s.profile, wide && s.profileWide]}>
@@ -171,7 +169,8 @@ export function AccountScreen({ role }: { role: Role }) {
       <Text style={s.rowLabel}>{t("account.verify_title")}</Text>
       <Text style={s.subtle}>{t("account.verify_body")}</Text>
       {user?.kycLevel !== "full" ? <RowView s={s} colors={colors} row={{ icon: "check-circle", label: t("account.verify_id"), detail: t("account.verify_id_detail"), path: "/(passenger)/profile/kyc" }} onPress={() => router.push("/(passenger)/profile/kyc" as any)} /> : null}
-      {!!user?.email && !user?.isEmailVerified ? <RowView s={s} colors={colors} row={{ icon: "mail", label: t("account.verify_email"), detail: user.email }} onPress={() => router.push("/(auth)/verify-email" as any)} /> : null}
+      {!!user?.email && !user?.isEmailVerified ? <RowView s={s} colors={colors} row={{ icon: "mail", label: t("account.verify_email"), detail: user.email }} onPress={() => router.push({ pathname: "/(auth)/verify-email", params: { email: user.email } } as any)} /> : null}
+      {!user?.email ? <RowView s={s} colors={colors} row={{ icon: "mail", label: t("ux.verify_add_email") }} onPress={() => router.push("/contact-security" as any)} /> : null}
     </View>
   ) : null;
   /* Appearance and map are segmented controls: one tap, no extra screen. */
@@ -181,14 +180,14 @@ export function AccountScreen({ role }: { role: Role }) {
         <Text style={s.rowLabel}>{t("account.theme")}</Text>
         <Segmented colors={colors} value={isDark ? "dark" : "light"} options={[{ value: "light", label: t("account.theme_light"), icon: "sun" }, { value: "dark", label: t("account.theme_dark"), icon: "moon" }]} onChange={(v) => setMode(v as "light" | "dark")} />
       </View>
-      <View>
+      {role === "driver" ? <View>
         <Text style={s.rowLabel}>{t("account.map")}</Text>
         <Segmented colors={colors} value={mapProvider} options={[
           { value: "google", label: t("account.map_google"), icon: "map", disabled: !googleMapsAvailable },
           { value: "osm", label: t("account.map_osm"), icon: "map-pin" },
         ]} onChange={(v) => setMapProvider(v as "google" | "osm")} />
         <Text style={[s.subtle, { marginTop: 6, fontSize: 12 }]}>{t("account.map_detail")}</Text>
-      </View>
+      </View> : null}
     </View>
   );
   const sectionCards = sections.map((section) => (

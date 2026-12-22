@@ -5,11 +5,25 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { useWideLayout } from "@/hooks/useWideLayout";
 import { AuthBrandPanel } from "@/components/web/AuthBrandPanel";
+import { LanguageFirst } from "@/components/auth/LanguageFirst";
+import { useI18n } from "@/context/I18nContext";
 
 export default function AuthLayout() {
   const { colors } = useTheme();
   const { wide, width } = useWideLayout();
   const insets = useSafeAreaInsets();
+  const { languageChosen, languageLoaded } = useI18n();
+  // First launch: the language comes before everything else (welcome, sign-in, sign-up).
+  if (!languageLoaded) return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  if (!languageChosen) {
+    if (!wide) return <LanguageFirst />;
+    return (
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.background }}>
+        <AuthBrandPanel />
+        <View style={{ width: Math.min(560, Math.max(440, width * 0.42)), borderLeftWidth: 1, borderLeftColor: colors.border }}><LanguageFirst /></View>
+      </View>
+    );
+  }
   const screens = (
     <Stack
       screenOptions={{
@@ -25,6 +39,7 @@ export default function AuthLayout() {
       <Stack.Screen name="forgot-password" />
       <Stack.Screen name="reset-password" />
       <Stack.Screen name="register" />
+      <Stack.Screen name="google-profile" />
       <Stack.Screen name="otp" />
       <Stack.Screen name="verify-email" />
       <Stack.Screen name="create-profile" />
