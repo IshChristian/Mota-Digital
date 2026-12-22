@@ -8,7 +8,8 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useT } from "@/context/I18nContext";
 import { Feather } from "@expo/vector-icons";
 import { driverApi } from "@/services/api";
 import { useTheme } from "@/context/ThemeContext";
@@ -31,19 +32,22 @@ export default function DriverRidesScreen() {
   const { colors } = useTheme();
   const [tab, setTab] = useState<"today" | "history">("today");
   const [expandedRide, setExpandedRide] = useState<string | null>(null);
-  const query = useQuery({
+  const t = useT();
+  // Pages of 20, loaded as the driver scrolls, so older rides are never cut off.
+  const query = useInfiniteQuery({
     queryKey: ["driver-rides"],
-    queryFn: async () => {
-      const response = await driverApi.getRides(1);
-      const payload =
-        response.data?.rides ?? response.data?.data ?? response.data;
-      return Array.isArray(payload) ? payload : [];
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const response = await driverApi.getRides(pageParam);
+      const payload = response.data?.rides ?? response.data?.data ?? response.data;
+      return { rows: Array.isArray(payload) ? payload : [], pages: Number(response.data?.pagination?.pages ?? 1), page: pageParam };
     },
+    getNextPageParam: (last) => (last.page < last.pages ? last.page + 1 : undefined),
     retry: 2,
   });
 
   const rides = useMemo(() => {
-    const rows = query.data ?? [];
+    const rows = (query.data?.pages ?? []).flatMap((p) => p.rows);
     if (tab === "history") return rows;
     const today = new Date();
     return rows.filter((ride: any) => {
@@ -64,14 +68,17 @@ export default function DriverRidesScreen() {
           String(item._id ?? item.id ?? `ride-${index}`)
         }
         contentContainerStyle={styles.content}
-        refreshing={query.isRefetching}
+        refreshing={query.isRefetching && !query.isFetchingNextPage}
         onRefresh={() => query.refetch()}
+        onEndReachedThreshold={0.4}
+        onEndReached={() => { if (tab === "history" && query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage(); }}
+        ListFooterComponent={query.isFetchingNextPage ? <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} /> : null}
         ListHeaderComponent={
           <View style={styles.headerContent}>
             <DriverHeader
               back
-              title="Your rides"
-              subtitle="Review completed, cancelled, and active ride activity."
+              title={t("dx.rides_title")}
+              subtitle={t("dx.rides_sub")}
             />
             <View
               style={[
@@ -101,7 +108,7 @@ export default function DriverRidesScreen() {
                       },
                     ]}
                   >
-                    {value === "today" ? "Today" : "All history"}
+                    {value === "today" ? t("dx.today") : t("dx.all_history")}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -109,12 +116,12 @@ export default function DriverRidesScreen() {
             {query.isError ? (
               <DriverCard>
                 <Text style={[styles.errorTitle, { color: colors.error }]}>
-                  Could not load rides
+                  {t("dx.rides_failed")}
                 </Text>
                 <Text
                   style={[styles.errorCopy, { color: colors.textSecondary }]}
                 >
-                  Pull down to retry.
+                  {t("dx.pull_retry")}
                 </Text>
               </DriverCard>
             ) : null}
@@ -130,11 +137,11 @@ export default function DriverRidesScreen() {
           ) : (
             <EmptyState
               icon="map"
-              title={tab === "today" ? "No rides today" : "No ride history"}
-              message="Completed and cancelled rides will appear here with route and payment details."
+              title={tab === "today" ? t("dx.no_rides_today") : t("dx.no_rides")}
+              message={t("dx.no_rides_body")}
               action={
                 <DriverButton
-                  label="View nearby requests"
+                  label={t("dx.view_requests")}
                   icon="radio"
                   onPress={() => router.push("/(driver)/requests")}
                 />
@@ -143,9 +150,8 @@ export default function DriverRidesScreen() {
           )
         }
         renderItem={({ item }: any) => {
-          const status = String(
-            item.rideStatus ?? item.status ?? "completed",
-          ).replaceAll("_", " ");
+          const rawStatus = String(item.rideStatus ?? item.status ?? "completed");
+          const status = rawStatus.replaceAll("_", " ");
           const statusTone =
             status === "completed"
               ? "success"
@@ -155,7 +161,7 @@ export default function DriverRidesScreen() {
           return (
             <DriverCard style={styles.card}>
               <View style={styles.cardTop}>
-                <StatusPill label={status} tone={statusTone as any} />
+                <StatusPill label={t(`dx.status_${rawStatus}`) === `dx.status_${rawStatus}` ? status : t(`dx.status_${rawStatus}`)} tone={statusTone as any} />
                 <Text style={[styles.date, { color: colors.textSecondary }]}>
                   {new Date(item.createdAt).toLocaleDateString(undefined, {
                     month: "short",
@@ -183,7 +189,7 @@ export default function DriverRidesScreen() {
                   >
                     {locationLabel(
                       item.pickupLocation ?? item.pickup,
-                      "Pickup location",
+                      t("drive.pickup_location"),
                     )}
                   </Text>
                   <Text
@@ -192,7 +198,7 @@ export default function DriverRidesScreen() {
                   >
                     {locationLabel(
                       item.dropoffLocation ?? item.destination,
-                      "Destination",
+                      t("drive.destination"),
                     )}
                   </Text>
                 </View>
@@ -202,37 +208,34 @@ export default function DriverRidesScreen() {
                   <Text
                     style={[styles.metaLabel, { color: colors.textSecondary }]}
                   >
-                    DISTANCE
+                    {t("drive.distance").toUpperCase()}
                   </Text>
                   <Text
                     style={[styles.metaValue, { color: colors.textPrimary }]}
                   >
-                    {Number(item.distance || 0).toFixed(1)} km
+                    {Number(item.estimatedDistanceKm ?? item.distance ?? 0).toFixed(1)} km
                   </Text>
                 </View>
                 <View style={styles.fareBlock}>
                   <Text
                     style={[styles.metaLabel, { color: colors.textSecondary }]}
                   >
-                    FARE
+                    {(item.driverEarning != null ? t("dx.you_earned") : t("dx.fare")).toUpperCase()}
                   </Text>
                   <Text style={[styles.fare, { color: colors.textPrimary }]}>
-                    {Number(
-                      item.fare || item.offeredFare || 0,
-                    ).toLocaleString()}{" "}
-                    RWF
+                    {Number(item.driverEarning ?? item.fare ?? item.offeredFare ?? 0).toLocaleString()} RWF
                   </Text>
                 </View>
               </View>
               <TouchableOpacity accessibilityRole="button" onPress={() => setExpandedRide(expandedRide === String(item._id || item.id) ? null : String(item._id || item.id))} style={{ paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>{expandedRide === String(item._id || item.id) ? "Hide ride details" : "View ride details"}</Text>
+                <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>{expandedRide === String(item._id || item.id) ? t("dx.hide_details") : t("dx.view_details")}</Text>
                 <Feather name={expandedRide === String(item._id || item.id) ? "chevron-up" : "chevron-down"} size={16} color={colors.primary} />
               </TouchableOpacity>
               {expandedRide === String(item._id || item.id) && <View style={{ gap: 6, paddingBottom: 12 }}>
-                <Text style={{ color: colors.textSecondary }}>Ride ID: {item._id || item.id}</Text>
-                <Text style={{ color: colors.textSecondary }}>Payment: {String(item.paymentStatus || "Not recorded").replaceAll("_", " ")}</Text>
-                {item.completedAt ? <Text style={{ color: colors.textSecondary }}>Completed: {new Date(item.completedAt).toLocaleString()}</Text> : null}
-                {item.cancelReason ? <Text style={{ color: colors.textSecondary }}>Cancellation: {item.cancelReason}</Text> : null}
+                <Text style={{ color: colors.textSecondary }}>{t("dx.ride_id", { id: String(item._id || item.id) })}</Text>
+                <Text style={{ color: colors.textSecondary }}>{t("dx.fare_line", { amount: Number(item.fare ?? item.offeredFare ?? 0).toLocaleString() })}{item.commissionAmount != null ? ` · ${t("dx.commission_short", { amount: Number(item.commissionAmount).toLocaleString() })}` : ""}{item.paymentMethod ? ` · ${t(item.paymentMethod === "cash" ? "drive.cash" : item.paymentMethod === "momo" ? "drive.momo" : "drive.wallet")}` : ""}</Text>
+                {item.completedAt ? <Text style={{ color: colors.textSecondary }}>{t("dx.completed_at", { when: new Date(item.completedAt).toLocaleString() })}</Text> : null}
+                {item.cancellationCode === "passenger_no_show" ? <Text style={{ color: colors.textSecondary }}>{t("dx.no_show_history")}</Text> : (item.cancellationReason || item.cancelReason) ? <Text style={{ color: colors.textSecondary }}>{t("dx.cancel_reason", { reason: String(item.cancellationReason || item.cancelReason) })}</Text> : null}
               </View>}
             </DriverCard>
           );

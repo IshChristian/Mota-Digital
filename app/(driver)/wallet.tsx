@@ -65,6 +65,7 @@ export default function WalletScreen() {
     try { await refetch(); } finally { setManualRefresh(false); }
   };
   const heldBalance = balanceData?.heldBalance ?? 0;
+  const commissionOwed = Number(balanceData?.commissionOwed ?? 0);
   const today = balanceData?.today;
   const recentTransactions: WalletTx[] = balanceData?.recentTransactions || [];
 
@@ -109,7 +110,7 @@ export default function WalletScreen() {
     if (submissionLock.current) return;
     const amt = parseFloat(amount);
     if (!amount || isNaN(amt) || amt <= 0) {
-      setSubmitError("Please enter a valid amount");
+      setSubmitError(t("dx.valid_amount"));
       return;
     }
     if (!normalizeRwandaPhone(phone)) {
@@ -130,10 +131,7 @@ export default function WalletScreen() {
           { amount: amt, phone: normalizeRwandaPhone(phone) },
           createIdempotencyKey("wallet-cash-in"),
         );
-        Alert.alert(
-          "Cash In Initiated",
-          "You will receive a MoMo push notification to confirm the payment.",
-        );
+        Alert.alert(t("dx.cash_in_started"), t("dx.cash_in_started_body"));
       } else {
         const response = await walletApi.cashOut(
           { amount: amt, phone: normalizeRwandaPhone(phone)!, password },
@@ -141,10 +139,7 @@ export default function WalletScreen() {
         );
         const result = response.data?.data;
         const receive = typeof result?.payoutAmount === "number" ? result.payoutAmount : amt - Math.round(amt * (cashOutPercent / 100));
-        Alert.alert(
-          "Withdrawal request received",
-          `Your request for ${rwf(amt)} was received. You will get ${rwf(receive)} on MoMo after the cash-out fee. Payout usually arrives within 2 hours, depending on the provider. Track the status in your wallet.`,
-        );
+        Alert.alert(t("dx.cash_out_received"), t("dx.cash_out_received_body", { amount: rwf(amt), receive: rwf(receive) }));
       }
       closeModal();
       queryClient.invalidateQueries({ queryKey: ["wallet_balance"] });
@@ -255,7 +250,7 @@ export default function WalletScreen() {
                   <View style={s.iconCircle}>
                     <Feather name="download" size={18} color="#fff" />
                   </View>
-                  <Text style={s.actionText}>Cash In</Text>
+                  <Text style={s.actionText}>{t("dx.cash_in")}</Text>
                 </TouchableOpacity>
                 <View style={s.divider} />
                 <TouchableOpacity
@@ -265,10 +260,23 @@ export default function WalletScreen() {
                   <View style={s.iconCircle}>
                     <Feather name="upload" size={18} color="#fff" />
                   </View>
-                  <Text style={s.actionText}>Cash Out</Text>
+                  <Text style={s.actionText}>{t("dx.cash_out")}</Text>
                 </TouchableOpacity>
               </View>
             </View>
+
+            {!passenger && commissionOwed > 0 ? (
+              <View style={[s.owedCard, { borderColor: "#B4530955", backgroundColor: "#B4530912" }]} accessibilityRole="summary">
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Feather name="info" size={18} color="#B45309" />
+                  <Text style={[s.owedTitle, { color: colors.textPrimary }]}>{t("dx.owe_title", { amount: commissionOwed.toLocaleString() })}</Text>
+                </View>
+                <Text style={[s.owedBody, { color: colors.textSecondary }]}>{t("dx.owe_body")}</Text>
+                <TouchableOpacity accessibilityRole="button" onPress={() => { openModal("cash_in"); setAmount(String(Math.max(100, commissionOwed - balance))); }} style={[s.owedButton, { backgroundColor: colors.primary }]}>
+                  <Text style={s.owedButtonText}>{t("dx.owe_pay")}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
     </>
   );
@@ -308,7 +316,7 @@ export default function WalletScreen() {
                 color={colors.textSecondary}
                 style={{ marginBottom: 16 }}
               />
-              <Text style={s.emptyTitle}>No transactions yet</Text>
+              <Text style={s.emptyTitle}>{t("dx.no_transactions")}</Text>
             </View>
           ) : null
         }
@@ -335,8 +343,8 @@ export default function WalletScreen() {
               <View style={s.modalHeader}>
                 <Text style={s.modalTitle}>
                   {modalType === "cash_in"
-                    ? "💰 Cash In via MoMo"
-                    : "📤 Request Withdrawal"}
+                    ? t("dx.cash_in_title")
+                    : t("dx.cash_out_title")}
                 </Text>
                 <TouchableOpacity onPress={closeModal}>
                   <Feather name="x" size={24} color={colors.textSecondary} />
@@ -345,13 +353,13 @@ export default function WalletScreen() {
 
               <Text style={s.modalDesc}>
                 {modalType === "cash_in"
-                  ? "Add money to your MOTA wallet via MTN MoMo. You'll receive a push notification to confirm."
-                  : "The money is sent to your MoMo number. It usually arrives within 2 hours, depending on the provider."}
+                  ? t("dx.cash_in_body")
+                  : t("dx.cash_out_body")}
               </Text>
 
               <View style={s.inputGroup}>
-                <Text style={s.inputLabel}>{modalType === "cash_in" ? "MoMo Phone Number" : t("money.withdraw_to")}</Text>
-                <RwandaPhoneInput value={phone} onChangeText={setPhone} accessibilityLabel="Mobile Money phone number" />
+                <Text style={s.inputLabel}>{modalType === "cash_in" ? t("dx.momo_number") : t("money.withdraw_to")}</Text>
+                <RwandaPhoneInput value={phone} onChangeText={setPhone} accessibilityLabel={t("dx.momo_number")} />
               </View>
 
               {modalType !== "cash_in" ? (
@@ -372,7 +380,7 @@ export default function WalletScreen() {
               ) : null}
 
               <View style={s.inputGroup}>
-                <Text style={s.inputLabel}>Amount (RWF)</Text>
+                <Text style={s.inputLabel}>{t("dx.amount_rwf")}</Text>
                 <View style={s.inputRow}>
                   <Text style={s.currencyLabel}>RWF</Text>
                   <TextInput
@@ -433,8 +441,8 @@ export default function WalletScreen() {
                 ) : (
                   <Text style={s.submitText}>
                     {modalType === "cash_in"
-                      ? "Initiate Cash In"
-                      : "Submit Withdrawal"}
+                      ? t("dx.start_cash_in")
+                      : t("dx.send_withdrawal")}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -446,8 +454,17 @@ export default function WalletScreen() {
   );
 }
 
+const owedStyles = {
+  owedCard: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8, marginBottom: 16 },
+  owedTitle: { flex: 1, fontSize: 15, fontFamily: "Inter_700Bold" },
+  owedBody: { fontSize: 13, fontFamily: "Inter_500Medium", lineHeight: 19 },
+  owedButton: { alignSelf: "flex-start", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 },
+  owedButtonText: { color: "#fff", fontSize: 13, fontFamily: "Inter_700Bold" },
+} as const;
+
 const styles = (colors: any) =>
   StyleSheet.create({
+    ...owedStyles,
     container: { flex: 1, backgroundColor: colors.background },
     header: { paddingHorizontal: 16, paddingVertical: 16 },
     title: {

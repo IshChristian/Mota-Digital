@@ -12,7 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import { driverApi, ridesApi, getApiErrorMessage } from "@/services/api";
 import { useTheme } from "@/context/ThemeContext";
 import { useT } from "@/context/I18nContext";
-import { Metric, StatusPill } from "@/components/driver/DriverUI";
+import { StatusPill } from "@/components/driver/DriverUI";
 import { SlideButton } from "@/components/driver/SlideButton";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RequestRouteMap } from "@/components/driver/RequestRouteMap";
@@ -38,6 +38,9 @@ type RideRequest = {
   maximumFare?: number;
   /** Price this driver already proposed. */
   counterSent?: number;
+  /** The passenger chose this driver by name, plate or phone. */
+  requestedYou?: boolean;
+  expiresAt?: string;
   rideType?: "ride" | "parcel";
   vehicleType?: "motor" | "car";
   paymentMethod?: "cash" | "momo" | "wallet";
@@ -55,6 +58,34 @@ interface RideRequestModalProps {
   notice?: string;
   onAccept: (id: string) => Promise<void> | void;
   onDecline: (id: string) => Promise<void> | void;
+}
+
+/** How long the alert stays up before it moves to the Requests tab. */
+const ALERT_SECONDS = 30;
+
+function Countdown({ seconds, total }: { seconds: number; total: number }) {
+  const { colors } = useTheme();
+  const t = useT();
+  const urgent = seconds <= 10;
+  const color = urgent ? colors.error : colors.primary;
+  return (
+    <View accessible accessibilityLabel={t("dx.closes_in", { s: String(Math.max(0, seconds)) })} style={[styles.countdown, { borderColor: `${color}40` }]}>
+      <View style={[styles.countdownFill, { backgroundColor: `${color}22`, height: `${Math.max(0, Math.min(1, seconds / total)) * 100}%` }]} />
+      <Text style={[styles.countdownText, { color }]}>{Math.max(0, seconds)}</Text>
+      <Text style={[styles.countdownUnit, { color: colors.textSecondary }]}>s</Text>
+    </View>
+  );
+}
+
+function Fact({ icon, strong, label }: { icon: React.ComponentProps<typeof Feather>["name"]; strong: string; label: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.fact, { backgroundColor: colors.backgroundElevated }]} accessible accessibilityLabel={`${strong} ${label}`}>
+      <Feather name={icon} size={15} color={colors.primary} />
+      <Text style={[styles.factStrong, { color: colors.textPrimary }]} numberOfLines={1}>{strong}</Text>
+      <Text style={[styles.factLabel, { color: colors.textSecondary }]} numberOfLines={1}>{label}</Text>
+    </View>
+  );
 }
 
 function place(value: RideRequest["pickup"], fallback: string) {
@@ -81,8 +112,16 @@ export function RideRequestModal({
   const [counterError, setCounterError] = useState("");
 
   const receiptId = request?.id || request?._id;
+  const [left, setLeft] = useState(ALERT_SECONDS);
   // Reset only for a different request: a live refresh of the same one keeps "offer sent".
-  useEffect(() => { setAction(null); setCounterSent(request?.counterSent ?? null); setCounterError(""); }, [receiptId]);
+  useEffect(() => { setAction(null); setCounterSent(request?.counterSent ?? null); setCounterError(""); setLeft(ALERT_SECONDS); }, [receiptId]);
+  // The alert rings for a short time, then steps aside; the request stays in the Requests tab.
+  useEffect(() => {
+    if (!receiptId || action) return;
+    if (left <= 0) { onLater(); return; }
+    const timer = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [receiptId, left, action]);
   useEffect(() => {
     if (receiptId) void driverApi.acknowledgeOffer(receiptId).catch(() => console.warn('Offer receipt could not be recorded.'));
   }, [receiptId]);
@@ -98,9 +137,6 @@ export function RideRequestModal({
       : undefined);
   const pickupDistance =
     typeof request.pickup === "object" ? request.pickup?.distanceKm : undefined;
-  const scheduled = request.scheduledTime
-    ? `${request.scheduledDate || ""} ${request.scheduledTime}`.trim()
-    : t("drive.asap");
 
   const submit = async (next: "accept" | "decline") => {
     if (!rideId || action) return;
@@ -137,133 +173,54 @@ export function RideRequestModal({
             contentContainerStyle={styles.content}
           >
             <View style={styles.titleRow}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <StatusPill label={request.rideType === "parcel" ? t("drive.new_parcel") : t("drive.new_request")} tone="warning" />
-                <Text style={[styles.title, { color: colors.textPrimary }]}>{t("drive.review")}</Text>
-              </View>
-              <View
-                style={[
-                  styles.bell,
-                  { backgroundColor: `${colors.primary}18` },
-                ]}
-              >
-                <Feather name="bell" size={22} color={colors.primary} />
-              </View>
-            </View>
-
-            {!wide ? <RequestRouteMap rideId={rideId} pickup={request.pickup} destination={request.destination} height={210} /> : null}
-
-            <View
-              style={[
-                styles.routeCard,
-                { backgroundColor: colors.backgroundElevated },
-              ]}
-            >
-              <View style={styles.route}>
-                <View style={styles.rail}>
-                  <View
-                    style={[styles.dot, { backgroundColor: colors.primary }]}
-                  />
-                  <View
-                    style={[styles.line, { backgroundColor: colors.border }]}
-                  />
-                  <View
-                    style={[styles.dot, { backgroundColor: colors.success }]}
-                  />
-                </View>
-                <View style={styles.routeCopy}>
-                  <View>
-                    <Text
-                      style={[styles.label, { color: colors.textSecondary }]}
-                    >{t("drive.pickup").toUpperCase()}</Text>
-                    <Text style={[styles.place, { color: colors.textPrimary }]}>
-                      {pickup}
-                    </Text>
-                  </View>
-                  <View>
-                    <Text
-                      style={[styles.label, { color: colors.textSecondary }]}
-                    >{t("drive.destination").toUpperCase()}</Text>
-                    <Text style={[styles.place, { color: colors.textPrimary }]}>
-                      {destination}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.metrics}>
-              <Metric
-                label={t("drive.to_pickup_dist")}
-                value={
-                  pickupDistance === undefined
-                    ? "—"
-                    : `${pickupDistance.toFixed(1)} km`
-                }
-                icon="navigation"
-              />
-              <Metric
-                label={t("drive.trip")}
-                value={
-                  tripDistance === undefined
-                    ? "—"
-                    : `${Number(tripDistance).toFixed(1)} km`
-                }
-                icon="map"
-              />
-              <Metric
-                label={t("drive.passengers")}
-                value={String(request.passengers || 1)}
-                icon="users"
-              />
-            </View>
-
-            <View style={[styles.schedule, { borderColor: colors.border }]}>
-              <Feather name="clock" size={18} color={colors.primary} />
-              <View>
-                <Text style={[styles.label, { color: colors.textSecondary }]}>{t("drive.requested_time").toUpperCase()}</Text>
-                <Text
-                  style={[styles.scheduleValue, { color: colors.textPrimary }]}
-                >
-                  {scheduled}
+              <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                <StatusPill label={request.requestedYou ? t("dx.requested_you_pill") : request.rideType === "parcel" ? t("drive.new_parcel") : t("drive.new_request")} tone={request.requestedYou ? "success" : "warning"} />
+                <Text accessibilityLiveRegion="polite" style={[styles.earn, { color: colors.success }]}>
+                  {t("dx.you_earn", { amount: Number(request.driverEarning ?? request.offeredFare ?? request.fare ?? 0).toLocaleString() })}
+                </Text>
+                <Text style={[styles.fareLabel, { color: colors.textSecondary }]}>
+                  {[
+                    t("dx.fare_line", { amount: Number(request.offeredFare ?? request.fare ?? 0).toLocaleString() }),
+                    request.paymentMethod ? t(request.paymentMethod === "cash" ? "drive.cash" : request.paymentMethod === "momo" ? "drive.momo" : "drive.wallet") : null,
+                    typeof request.commissionAmount === "number" ? t("dx.commission_short", { amount: request.commissionAmount.toLocaleString() }) : null,
+                  ].filter(Boolean).join(" · ")}
                 </Text>
               </View>
+              <Countdown seconds={left} total={ALERT_SECONDS} />
             </View>
 
-            <View
-              style={[
-                styles.fareCard,
-                {
-                  backgroundColor: `${colors.success}16`,
-                  borderColor: `${colors.success}35`,
-                },
-              ]}
-            >
-              <Text style={[styles.fareLabel, { color: colors.textSecondary }]}>{t("drive.passenger_offer")}</Text>
-              <Text style={[styles.fare, { color: colors.success }]}>
-                {Number(
-                  request.offeredFare ?? request.fare ?? 0,
-                ).toLocaleString()}{" "}
-                RWF
-              </Text>
+            <View style={styles.facts}>
+              <Fact icon="navigation" strong={pickupDistance === undefined ? "—" : `${pickupDistance.toFixed(1)} km`} label={t("dx.to_pickup")} />
+              <Fact icon="map" strong={tripDistance === undefined ? "—" : `${Number(tripDistance).toFixed(1)} km`} label={request.estimatedDurationMin ? t("dx.trip_min", { min: String(request.estimatedDurationMin) }) : t("drive.trip")} />
+              {(request.passengers || 1) > 1 ? <Fact icon="users" strong={String(request.passengers)} label={t("drive.passengers")} /> : null}
+              {request.scheduledTime ? <Fact icon="calendar" strong={request.scheduledTime} label={request.scheduledDate || t("drive.requested_time")} /> : null}
             </View>
 
-            {typeof request.driverEarning === "number" ? <View style={[styles.routeCard, { backgroundColor: colors.backgroundCard }]}>
-              <Text style={[styles.fareLabel, { color: colors.textSecondary }]}>{t("drive.take_home")}</Text>
-              <Text style={[styles.fare, { color: colors.success }]}>{request.driverEarning.toLocaleString()} RWF</Text>
-              <Text style={[styles.fareLabel, { color: colors.textSecondary }]}>{t("drive.commission_line", { amount: Number(request.commissionAmount || 0).toLocaleString() })}</Text>
-              {request.estimatedDurationMin ? <Text style={[styles.fareLabel, { color: colors.textSecondary }]}>{t("drive.trip_time", { min: String(request.estimatedDurationMin) })}</Text> : null}
-            </View> : null}
-            {request.rideType === "parcel" || request.paymentMethod ? (
+            <View style={[styles.routeCard, { backgroundColor: colors.backgroundElevated }]}>
+              <View style={styles.route}>
+                <View style={styles.rail}>
+                  <View style={[styles.dot, { backgroundColor: colors.primary }]} />
+                  <View style={[styles.line, { backgroundColor: colors.border }]} />
+                  <View style={[styles.dot, { backgroundColor: colors.success }]} />
+                </View>
+                <View style={styles.routeCopy}>
+                  <Text style={[styles.place, { color: colors.textPrimary }]} numberOfLines={2} accessibilityLabel={`${t("drive.pickup")}: ${pickup}`}>{pickup}</Text>
+                  <Text style={[styles.place, { color: colors.textPrimary }]} numberOfLines={2} accessibilityLabel={`${t("drive.destination")}: ${destination}`}>{destination}</Text>
+                </View>
+              </View>
+            </View>
+
+            {request.rideType === "parcel" ? (
               <View style={[styles.schedule, { borderColor: colors.border }]}>
-                <Feather name={request.rideType === "parcel" ? "package" : "credit-card"} size={18} color={colors.primary} />
+                <Feather name="package" size={18} color={colors.primary} />
                 <View style={{ flex: 1 }}>
-                  {request.rideType === "parcel" ? <Text style={[styles.scheduleValue, { color: colors.textPrimary }]}>{t("drive.parcel", { size: request.parcel?.size || "small" })}{request.parcel?.description ? ` · ${request.parcel.description}` : ""}</Text> : null}
-                  {request.rideType === "parcel" ? <Text style={[styles.label, { color: colors.textSecondary }]}>{t("drive.recipient_code_note").toUpperCase()}</Text> : null}
-                  {request.paymentMethod ? <Text style={[styles.label, { color: colors.textSecondary }]}>{t(request.paymentMethod === "cash" ? "drive.pay_cash" : request.paymentMethod === "momo" ? "drive.pay_momo" : "drive.pay_wallet").toUpperCase()}</Text> : null}
+                  <Text style={[styles.scheduleValue, { color: colors.textPrimary }]}>{t("drive.parcel", { size: request.parcel?.size || "small" })}{request.parcel?.description ? ` · ${request.parcel.description}` : ""}</Text>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>{t("drive.recipient_code_note").toUpperCase()}</Text>
                 </View>
               </View>
             ) : null}
+
+            {!wide ? <RequestRouteMap rideId={rideId} pickup={request.pickup} destination={request.destination} height={150} /> : null}
 
             {rideId && request.maximumFare && Number(request.offeredFare ?? 0) < request.maximumFare ? (
               <View style={{ gap: 8 }}>
@@ -275,7 +232,7 @@ export function RideRequestModal({
                     {[200, 500, 1000].map((by) => {
                       const amount = Math.min(request.maximumFare!, Number(request.offeredFare ?? 0) + by);
                       return (
-                        <TouchableOpacity key={by} accessibilityRole="button" accessibilityLabel={`Offer ${amount} RWF`} disabled={action !== null} onPress={async () => {
+                        <TouchableOpacity key={by} accessibilityRole="button" accessibilityLabel={t("dx.offer_amount", { amount: amount.toLocaleString() })} disabled={action !== null} onPress={async () => {
                           setAction("counter"); setCounterError("");
                           try { await ridesApi.counterOffer(rideId, amount); setCounterSent(amount); }
                           catch (e) { setCounterError(getApiErrorMessage(e)); }
@@ -298,10 +255,6 @@ export function RideRequestModal({
           {/* Outside the scroll area: always in reach, and sliding never fights scrolling. */}
           <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
             {notice ? <Text accessibilityLiveRegion="polite" style={[styles.error, { color: colors.error }]}>{notice}</Text> : null}
-            <View style={styles.footerFare}>
-              <Text style={[styles.footerAmount, { color: colors.success }]}>{Number(request.offeredFare ?? request.fare ?? 0).toLocaleString()} RWF</Text>
-              {typeof request.driverEarning === "number" ? <Text style={[styles.fareLabel, { color: colors.textSecondary, flexShrink: 1, textAlign: "right" }]}>{t("drive.take_home")}: {request.driverEarning.toLocaleString()} RWF</Text> : null}
-            </View>
             <SlideButton key={rideId} label={t("drive.accept_ride")} icon="check" color={colors.success} disabled={!rideId} loading={action === "accept"} onConfirm={() => submit("accept")} />
             <View style={styles.actions}>
               <TouchableOpacity accessibilityRole="button" disabled={action === "accept"} onPress={onLater} style={[styles.button, { backgroundColor: colors.backgroundElevated, opacity: action === "accept" ? 0.55 : 1 }]}>
@@ -320,6 +273,15 @@ export function RideRequestModal({
 }
 
 const styles = StyleSheet.create({
+  earn: { fontSize: 28, fontFamily: "Inter_700Bold" },
+  countdown: { width: 58, height: 58, borderRadius: 29, borderWidth: 2, alignItems: "center", justifyContent: "center", overflow: "hidden", flexDirection: "row" },
+  countdownFill: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  countdownText: { fontSize: 20, fontFamily: "Inter_700Bold" },
+  countdownUnit: { fontSize: 11, marginTop: 6 },
+  facts: { flexDirection: "row", gap: 8 },
+  fact: { flex: 1, minWidth: 0, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 10, gap: 2 },
+  factStrong: { fontSize: 17, fontFamily: "Inter_700Bold" },
+  factLabel: { fontSize: 11, fontFamily: "Inter_500Medium" },
   overlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.65)",

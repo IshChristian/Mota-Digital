@@ -32,6 +32,13 @@ type Props = {
   onChangePickup: () => void;
   onTopUp: () => void;
   onSubmit: (choice: TripChoice) => void;
+  /** Booking one driver the passenger chose: only their vehicle type is offered. */
+  chosenDriver?: { name: string; vehicleType: VehicleType } | null;
+  onClearDriver?: () => void;
+  /** The vehicle picked before signing up, put back after sign-up. */
+  initialVehicleType?: VehicleType;
+  /** No account yet: Request opens sign-up, and there is no wallet to pay from. */
+  guest?: boolean;
 };
 
 const MAX_PASSENGERS: Record<VehicleType, number> = { motor: 1, car: 4 };
@@ -40,11 +47,13 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 const rwf = (n: number) => `${Math.round(n).toLocaleString()} RWF`;
 
 /** Choose a ride: vehicle, price, payment (cash or wallet), now or later. Kept short so Request stays in reach. */
-export function TripOptionsPanel({ destinationName, pickupName, rideType, options, optionsError, walletBalance, preferredPayment = "cash", submitting, submitError, onBack, onChangePickup, onTopUp, onSubmit }: Props) {
+export function TripOptionsPanel({ destinationName, pickupName, rideType, options: allOptions, optionsError, walletBalance, preferredPayment = "cash", submitting, submitError, onBack, onChangePickup, onTopUp, onSubmit, chosenDriver, onClearDriver, initialVehicleType, guest = false }: Props) {
   const { colors } = useTheme();
   const t = useT();
   const s = rideStyles(colors);
-  const [vehicleType, setVehicleType] = useState<VehicleType>("motor");
+  const options = chosenDriver && allOptions ? allOptions.filter((o) => o.vehicleType === chosenDriver.vehicleType) : allOptions;
+  const [vehicleType, setVehicleType] = useState<VehicleType>(chosenDriver?.vehicleType ?? initialVehicleType ?? "motor");
+  useEffect(() => { if (chosenDriver) setVehicleType(chosenDriver.vehicleType); }, [chosenDriver?.vehicleType]);
   const option = options?.find((o) => o.vehicleType === vehicleType);
   const [offer, setOffer] = useState(0);
   const [offerText, setOfferText] = useState("");
@@ -75,6 +84,9 @@ export function TripOptionsPanel({ destinationName, pickupName, rideType, option
   const typedOffer = () => {
     if (!option) return 0;
     const typed = Number.parseInt(offerText.replace(/\D/g, ""), 10);
+    // The price on screen (e.g. the suggested 1,641) is what they request; only a newly typed
+    // amount is rounded to the nearest 100.
+    if (typed === offer) return clamp(offer, option.minimumFare, option.maximumFare);
     return clamp(Number.isFinite(typed) ? Math.round(typed / STEP) * STEP : option.suggestedFare, option.minimumFare, option.maximumFare);
   };
   const commitOfferText = () => {
@@ -122,6 +134,17 @@ export function TripOptionsPanel({ destinationName, pickupName, rideType, option
         <Text style={[s.subtitle, { flex: 1 }]} numberOfLines={1}>{t("trip.from")}: {pickupName}</Text>
         <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{t("trip.change_pickup")}</Text>
       </TouchableOpacity>
+
+      {chosenDriver ? (
+        <View style={[s.card, s.row, { borderColor: colors.success, borderWidth: 1.5 }]}>
+          <Feather name="user-check" size={18} color={colors.success} />
+          <View style={{ flex: 1 }}>
+            <Text style={[s.body, { fontFamily: "Inter_700Bold" }]} numberOfLines={1}>{t("fd.booking", { name: chosenDriver.name })}</Text>
+            <Text style={s.subtitle}>{t("fd.only_them")}</Text>
+          </View>
+          {onClearDriver ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("fd.remove")} onPress={onClearDriver} hitSlop={8}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity> : null}
+        </View>
+      ) : null}
 
       {!options && !optionsError ? (
         <View style={[s.row, { justifyContent: "center", padding: 20 }]}><ActivityIndicator color={colors.primary} /><Text style={s.subtitle}>{t("ux.getting_prices")}</Text></View>
@@ -189,7 +212,7 @@ export function TripOptionsPanel({ destinationName, pickupName, rideType, option
 
       <Text style={s.label}>{t("trip.payment")}</Text>
       <View style={s.row}>
-        {(["cash", "wallet"] as const).map((m) => (
+        {(guest ? (["cash"] as const) : (["cash", "wallet"] as const)).map((m) => (
           <TouchableOpacity key={m} accessibilityRole="radio" accessibilityState={{ selected: payment === m }} onPress={() => setPayment(m)} style={[s.card, { flex: 1, paddingVertical: 12, gap: 2 }, payment === m && { borderColor: colors.primary, borderWidth: 2, backgroundColor: `${colors.primary}0D` }]}>
             <View style={[s.row, { gap: 8 }]}>
               <Feather name={m === "cash" ? "dollar-sign" : "credit-card"} size={16} color={payment === m ? colors.primary : colors.textSecondary} />

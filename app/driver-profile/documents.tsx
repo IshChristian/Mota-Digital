@@ -25,12 +25,12 @@ export default function DocumentsScreen() {
   };
   const group = (title: string, entries: Array<[string, string | undefined]>) => <View key={title} style={{ marginBottom: 12 }}><Text style={{ color: colors.textPrimary, fontFamily: "Inter_700Bold", fontSize: 17, marginBottom: 12 }}>{title}</Text>{entries.map(([label, value]) => card(label, value))}</View>;
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 70, width: "100%", maxWidth: 720, alignSelf: "center" }}>
-    <ScreenHeader title="Documents & permits" />
+    <ScreenHeader title={t("dp.docs_title")} />
     {profile.isLoading || kyc.isLoading ? <ActivityIndicator color={colors.primary} /> : <>
-      <View style={{ backgroundColor: colors.backgroundCard, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 18, marginBottom: 24 }}><Text style={{ color: colors.textPrimary, fontFamily: "Inter_600SemiBold", fontSize: 16 }}>Review status: {data?.status || "Not submitted"}</Text><Text style={{ color: colors.textSecondary, fontSize: 14, marginTop: 5 }}>Submitted documents are reviewed by MOTA. A check mark means a file is present, not that it has been approved.</Text></View>
-      {group("Identity", [["National ID front", data?.nationalIdFront], ["National ID back", data?.nationalIdBack], ["Selfie", data?.selfie]])}
-      {group("License and permits", [["Driver's license", data?.drivingLicenseDocument], ["Transport permit", data?.transportPermitDocument || profile.data?.permitAttachment]])}
-      {group("Vehicle documents", [["Insurance certificate", data?.insuranceDocument || profile.data?.insuranceAttachment], ["Vehicle registration", data?.vehicleRegistrationDocument], ["Technical inspection", data?.technicalInspectionDocument], ["Vocational card", data?.vocationalCardDocument]])}
+      <View style={{ backgroundColor: colors.backgroundCard, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 18, marginBottom: 24 }}><Text style={{ color: colors.textPrimary, fontFamily: "Inter_600SemiBold", fontSize: 16 }}>{t("dp.review_status", { status: String(data?.status || t("dp.not_submitted")) })}</Text><Text style={{ color: colors.textSecondary, fontSize: 14, marginTop: 5 }}>{t("dp.docs_note")}</Text></View>
+      {group(t("dp.identity"), [[t("dp.id_front"), data?.nationalIdFront], [t("dp.id_back"), data?.nationalIdBack], [t("dp.selfie"), data?.selfie]])}
+      {group(t("dp.licence_permits"), [[t("dp.licence"), data?.drivingLicenseDocument], [t("dp.permit"), data?.transportPermitDocument || profile.data?.permitAttachment]])}
+      {group(t("dp.vehicle_docs"), [[t("dp.insurance"), data?.insuranceDocument || profile.data?.insuranceAttachment], [t("dp.registration"), data?.vehicleRegistrationDocument], [t("dp.inspection"), data?.technicalInspectionDocument], [t("dp.vocational"), data?.vocationalCardDocument]])}
       <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/driver-profile/more-documents" as any)} style={{ backgroundColor: colors.primary, borderRadius: 14, padding: 15, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}>
         <Feather name="file-plus" size={18} color="#fff" />
         <Text style={{ color: "#fff", fontFamily: "Inter_700Bold" }}>{t("dkyc.more_title")}</Text>

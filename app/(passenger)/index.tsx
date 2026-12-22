@@ -18,6 +18,8 @@ import { kigaliParts } from "@/utils/kigaliTime";
 import { usePassengerRide } from "@/hooks/usePassengerRide";
 import { MapCanvas } from "@/components/passenger/ride/MapCanvas";
 import { WhereToPanel } from "@/components/passenger/ride/WhereToPanel";
+import { FindDriverSheet } from "@/components/passenger/ride/FindDriverSheet";
+import type { DriverSearchResult } from "@/services/api";
 import { TripOptionsPanel, type TripChoice } from "@/components/passenger/ride/TripOptionsPanel";
 import { VerifyToRideCard, usePassengerVerification } from "@/components/passenger/VerifyToRideCard";
 import { SearchingPanel } from "@/components/passenger/ride/SearchingPanel";
@@ -25,6 +27,8 @@ import { TripPanel } from "@/components/passenger/ride/TripPanel";
 import { CancelSheet, RatingSheet, SosSheet } from "@/components/passenger/ride/RideModals";
 import { RetryPanel, type RetryReason } from "@/components/passenger/ride/RetryPanel";
 import { VehicleCard } from "@/components/passenger/ride/VehicleCard";
+import { SignUpSheet } from "@/components/passenger/SignUpSheet";
+import { savePendingTrip, takePendingTrip } from "@/services/pendingTrip";
 
 const KIGALI = { latitude: -1.9536, longitude: 30.0606 };
 type Point = { latitude: number; longitude: number };
@@ -33,9 +37,13 @@ export default function PassengerHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
+  // Someone who tapped "Get a ride" without an account: they can plan a trip and see prices;
+  // anything that needs an account (booking, profile, wallet, saved places) asks them to sign up.
+  const guest = !isAuthenticated;
+  const [signUpReason, setSignUpReason] = useState<null | "book" | "account">(null);
   const t = useT();
-  const trip = usePassengerRide();
+  const trip = usePassengerRide(!guest);
   const ride = trip.ride;
 
   // ─── Where the passenger is and wants to go ────────────────────────────────
@@ -58,6 +66,24 @@ export default function PassengerHomeScreen() {
     setDestination({ name: params.toName || t("ux.pinned_location"), latitude, longitude });
     router.setParams({ toName: undefined, toLat: undefined, toLng: undefined } as any);
   }, [params.toLat, params.toLng]);
+
+  // Back from signing up: put the trip they planned as a guest back on screen. The vehicle they
+  // picked is pre-selected; email/ID steps (if any) show as soon as they tap Request.
+  const [restoredVehicle, setRestoredVehicle] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (guest) return;
+    let active = true;
+    void takePendingTrip().then((saved) => {
+      if (!active || !saved) return;
+      setSignUpReason(null);
+      if (saved.pickup) setPickupOverride(saved.pickup);
+      setRideType(saved.rideType);
+      setRestoredVehicle(saved.vehicleType);
+      setDestination(saved.destination);
+      setNotice(t("gs.trip_ready"));
+    });
+    return () => { active = false; };
+  }, [guest]);
 
   // Short confirmations in place of pop-ups ("Saved as Home", "Ride scheduled"…).
   const [notice, setNotice] = useState("");
@@ -110,9 +136,9 @@ export default function PassengerHomeScreen() {
     return () => { active = false; };
   }, [tripKey, quotePickupKey]);
   // The wallet balance is shown on the home panel, so it is fresh whenever the screen is opened.
-  const loadBalance = useCallback(() => walletApi.getBalance().then((res) => setWalletBalance(Number(res.data?.balance ?? 0))).catch(() => {}), []);
+  const loadBalance = useCallback(() => guest ? Promise.resolve() : walletApi.getBalance().then((res) => setWalletBalance(Number(res.data?.balance ?? 0))).catch(() => {}), [guest]);
   useFocusEffect(useCallback(() => { void loadBalance(); }, [loadBalance]));
-  const openWallet = () => router.push({ pathname: "/(passenger)/wallet", params: { deposit: "1" } } as any);
+  const openWallet = () => guest ? setSignUpReason("account") : router.push({ pathname: "/(passenger)/wallet", params: { deposit: "1" } } as any);
 
   // ─── Nearby drivers while planning (coarse positions from the server) ──────
   // ─── Available drivers around the pickup, refreshed every few seconds so they're seen moving ──
@@ -151,8 +177,9 @@ export default function PassengerHomeScreen() {
   // MoMo is no longer offered when booking; this only matters for rides booked with it earlier.
   const [momoAvailable, setMomoAvailable] = useState(false);
   useEffect(() => {
+    if (guest) return;
     productionApi.status().then((res) => setMomoAvailable(res.data?.data?.features?.momoRidePayments === true)).catch(() => setMomoAvailable(false));
-  }, []);
+  }, [guest]);
 
   // ─── Requesting ────────────────────────────────────────────────────────────
   const [submitting, setSubmitting] = useState(false);
@@ -169,7 +196,10 @@ export default function PassengerHomeScreen() {
   }, [verifyPrompt, verification.blocked, verification.needs]);
 
   // The last trip asked for, so "Try again" works after no driver answered or the driver cancelled.
-  type TripRequest = { pickup: Place; destination: Place; rideType: "ride" | "parcel"; choice: TripChoice };
+  type TripRequest = { pickup: Place; destination: Place; rideType: "ride" | "parcel"; choice: TripChoice; driverId?: string };
+  // A driver the passenger knows, found by name, plate or phone: the next request goes to them first.
+  const [chosenDriver, setChosenDriver] = useState<DriverSearchResult | null>(null);
+  const [findDriverOpen, setFindDriverOpen] = useState(false);
   const lastRequest = useRef<TripRequest | null>(null);
   const [retry, setRetry] = useState<null | { reason: RetryReason; trip: TripRequest; maxFare?: number }>(null);
   const [retryError, setRetryError] = useState("");
@@ -186,9 +216,15 @@ export default function PassengerHomeScreen() {
         passengers: req.choice.passengers,
         paymentMethod: req.choice.paymentMethod,
         ...(req.choice.scheduledAt ? kigaliParts(req.choice.scheduledAt) : {}),
+        ...(req.driverId ? { driverId: req.driverId } : {}),
       });
       const data = res.data?.data;
-      lastRequest.current = req;
+      // "Try again" later asks any nearby driver, not the chosen one again.
+      lastRequest.current = { ...req, driverId: undefined };
+      if (req.driverId) {
+        if (data?.requestedDriver) setNotice(t("fd.sent_to", { name: chosenDriver?.name || "" }));
+        setChosenDriver(null);
+      }
       if (data?.rideStatus === "scheduled") {
         setNotice(t("ux.ride_scheduled"));
         resetPlanning();
@@ -209,9 +245,15 @@ export default function PassengerHomeScreen() {
   const request = async (choice: TripChoice) => {
     if (!destination) return;
     setRequestError("");
+    if (guest) {
+      // Keep the trip, then sign up; they come back here with it ready to request.
+      await savePendingTrip({ pickup: pickupOverride, destination, rideType, vehicleType: choice.vehicleType });
+      setSignUpReason("book");
+      return;
+    }
     if (verification.blocked) { setVerifyPrompt(true); return; }
     setSubmitting(true);
-    const error = await submitRide({ pickup, destination, rideType, choice });
+    const error = await submitRide({ pickup, destination, rideType, choice, driverId: chosenDriver?.id });
     setSubmitting(false);
     if (error) setRequestError(error);
   };
@@ -220,7 +262,7 @@ export default function PassengerHomeScreen() {
     if (!retry) return;
     setRetryError("");
     setSubmitting(true);
-    const error = await submitRide({ ...retry.trip, choice: { ...retry.trip.choice, offer: fare, scheduledAt: null } });
+    const error = await submitRide({ ...retry.trip, driverId: undefined, choice: { ...retry.trip.choice, offer: fare, scheduledAt: null } });
     setSubmitting(false);
     if (error) setRetryError(error);
     else setRetry(null);
@@ -324,8 +366,11 @@ export default function PassengerHomeScreen() {
   useEffect(() => {
     if (vehicleId && (ride || !nearby.some((d) => d.id === vehicleId))) setVehicleId(null);
   }, [vehicleId, ride?._id, nearby]);
+  // The tap that opened this screen (e.g. "Get a ride" on the web) can land on the map as it
+  // appears and drop a pin nobody chose. Ignore map taps for a moment after opening.
+  const openedAt = useRef(Date.now());
   const onMapPress = async (point: Point) => {
-    if (ride) return;
+    if (ride || Date.now() - openedAt.current < 800) return;
     if (vehicleId) { setVehicleId(null); return; }
     if (pickOnMap) {
       setPickOnMap(false);
@@ -413,14 +458,16 @@ export default function PassengerHomeScreen() {
             {verifyPrompt && verification.needs ? <VerifyToRideCard needs={verification.needs} onBack={() => setVerifyPrompt(false)} /> : null}
             {/* Kept mounted while verifying, so the chosen vehicle and price are still there afterwards. */}
             <View style={{ display: verifyPrompt && verification.needs ? "none" : "flex" }}>
-              <TripOptionsPanel destinationName={destination.name} pickupName={pickupOverride ? pickup.name : `${t("trip.current_location")} · ${pickup.name}`} rideType={rideType} options={options} optionsError={optionsError} walletBalance={walletBalance}
+              <TripOptionsPanel key={`${destination.latitude},${destination.longitude}`} initialVehicleType={restoredVehicle as any} guest={guest} destinationName={destination.name} pickupName={pickupOverride ? pickup.name : `${t("trip.current_location")} · ${pickup.name}`} rideType={rideType} options={options} optionsError={optionsError} walletBalance={walletBalance}
                 preferredPayment={user?.preferredPayment === "WALLET" ? "wallet" : "cash"} submitting={submitting} submitError={requestError}
+                chosenDriver={chosenDriver ? { name: chosenDriver.name, vehicleType: chosenDriver.vehicleType === "car" ? "car" : "motor" } : null} onClearDriver={() => setChosenDriver(null)}
                 onBack={() => setDestination(null)} onChangePickup={() => setPickOnMap(true)} onTopUp={openWallet} onSubmit={request} />
             </View>
           </>
         ) : (
-          <WhereToPanel pickup={pickup} pickupIsGps={!pickupOverride} near={gps ?? KIGALI} rideType={rideType} walletBalance={walletBalance} onRideType={setRideType} onPickup={setPickupOverride}
-            onPickPickupOnMap={() => setPickOnMap(true)} onDestination={setDestination} onTopUp={openWallet} onNotice={setNotice} />
+          <WhereToPanel guest={guest} pickup={pickup} pickupIsGps={!pickupOverride} near={gps ?? KIGALI} rideType={rideType} walletBalance={walletBalance} onRideType={setRideType} onPickup={setPickupOverride}
+            onPickPickupOnMap={() => setPickOnMap(true)} onDestination={setDestination} onTopUp={openWallet} onNotice={setNotice}
+            chosenDriverName={chosenDriver?.name ?? null} onFindDriver={() => (guest ? setSignUpReason("account") : setFindDriverOpen(true))} onClearDriver={() => setChosenDriver(null)} />
         )}
     </>
   );
@@ -449,6 +496,14 @@ export default function PassengerHomeScreen() {
       <VehicleCard driverId={vehicleId} onClose={() => setVehicleId(null)} />
     </View>
   ) : null;
+  const findDriverSheet = (
+    <FindDriverSheet visible={findDriverOpen} onClose={() => setFindDriverOpen(false)} onBook={(driver) => {
+      setChosenDriver(driver);
+      setFindDriverOpen(false);
+      setRideType("ride");
+      setNotice(t("fd.chosen", { name: driver.name }));
+    }} />
+  );
   const driversChip = !ride && !destination ? (
     <View style={s.chip}>
       <View style={[s.chipDot, { backgroundColor: nearby.length ? colors.success : colors.textTertiary }]} />
@@ -493,22 +548,34 @@ export default function PassengerHomeScreen() {
     </>
   );
 
+  const signInButton = (
+    <TouchableOpacity accessibilityRole="button" onPress={() => setSignUpReason("account")} style={s.signInBtn}>
+      <Feather name="user" size={16} color="#fff" />
+      <Text style={s.signInText}>{t("gs.sign_in")}</Text>
+    </TouchableOpacity>
+  );
+  const signUpSheet = <SignUpSheet visible={signUpReason !== null} reason={signUpReason ?? "book"} onClose={() => setSignUpReason(null)} />;
+
   if (layout.wide) {
     return (
       <View style={s.container}>
         {map}
         <View style={[s.sidePanel, { width: layout.panelWidth }]}>
           <View style={s.panelHeader}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ride.open_profile")} style={s.roundBtnFlat} onPress={() => router.push("/(passenger)/profile")}>
-              {user?.avatarUrl ? <Image source={{ uri: user.avatarUrl }} style={s.avatar} /> : <Feather name="user" size={20} color={colors.primary} />}
-            </TouchableOpacity>
+            {guest ? null : (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ride.open_profile")} style={s.roundBtnFlat} onPress={() => router.push("/(passenger)/profile")}>
+                {user?.avatarUrl ? <Image source={{ uri: user.avatarUrl }} style={s.avatar} /> : <Feather name="user" size={20} color={colors.primary} />}
+              </TouchableOpacity>
+            )}
             <View style={{ flex: 1 }}>
               <Text style={s.panelTitle} numberOfLines={1}>{user?.firstName ? t("live.hi", { name: user.firstName }) : "MOTA"}</Text>
               {driversChip ? <Text style={s.panelSub}>{nearby.length ? t("live.drivers_nearby", { count: String(nearby.length) }) : t("live.no_drivers_nearby")}</Text> : null}
             </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.open_my_rides")} style={s.roundBtnFlat} onPress={() => router.push("/(passenger)/rides")}>
-              <Feather name="list" size={20} color={colors.textPrimary} />
-            </TouchableOpacity>
+            {guest ? signInButton : (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.open_my_rides")} style={s.roundBtnFlat} onPress={() => router.push("/(passenger)/rides")}>
+                <Feather name="list" size={20} color={colors.textPrimary} />
+              </TouchableOpacity>
+            )}
           </View>
           {etaCard ? <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>{etaCard}</View> : null}
           <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
@@ -520,6 +587,8 @@ export default function PassengerHomeScreen() {
         {pickBanner}
         {noticeToast}
         {vehicleCard}
+        {findDriverSheet}
+        {signUpSheet}
         <View style={s.wideMapButtons}>{locateButton}</View>
         {sheets}
       </View>
@@ -531,13 +600,17 @@ export default function PassengerHomeScreen() {
       {map}
 
       <View style={[s.topBar, { top: insets.top + 10 }]}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ride.open_profile")} style={s.roundBtn} onPress={() => router.push("/(passenger)/profile")}>
-          {user?.avatarUrl ? <Image source={{ uri: user.avatarUrl }} style={s.avatar} /> : <Feather name="user" size={20} color={colors.primary} />}
-        </TouchableOpacity>
+        {guest ? <View style={{ width: 46 }} /> : (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ride.open_profile")} style={s.roundBtn} onPress={() => router.push("/(passenger)/profile")}>
+            {user?.avatarUrl ? <Image source={{ uri: user.avatarUrl }} style={s.avatar} /> : <Feather name="user" size={20} color={colors.primary} />}
+          </TouchableOpacity>
+        )}
         <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 8 }}>{driversChip}</View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.open_my_rides")} style={s.roundBtn} onPress={() => router.push("/(passenger)/rides")}>
-          <Feather name="list" size={20} color={colors.textPrimary} />
-        </TouchableOpacity>
+        {guest ? signInButton : (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("ux.open_my_rides")} style={s.roundBtn} onPress={() => router.push("/(passenger)/rides")}>
+            <Feather name="list" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+        )}
       </View>
       {locationBanner}
       {pickBanner}
@@ -548,6 +621,8 @@ export default function PassengerHomeScreen() {
         {locateButton}
       </View>
       {vehicleCard}
+      {findDriverSheet}
+      {signUpSheet}
 
       <Animated.View onLayout={(e: LayoutChangeEvent) => setSheetHeight(e.nativeEvent.layout.height)} style={[s.sheet, { maxHeight: sheetLimit, paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View {...drag.panHandlers} style={s.dragZone}>
@@ -587,6 +662,8 @@ const styles = (c: ReturnType<typeof useTheme>["colors"]) => StyleSheet.create({
   panelHeader: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
   panelTitle: { color: c.textPrimary, fontFamily: "Inter_700Bold", fontSize: 18 },
   panelSub: { color: c.textSecondary, fontFamily: "Inter_500Medium", fontSize: 12, marginTop: 2 },
+  signInBtn: { flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: c.primary, shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 6, elevation: 4 },
+  signInText: { color: "#fff", fontSize: 14, fontFamily: "Inter_700Bold" },
   roundBtnFlat: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.backgroundElevated, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   wideMapButtons: { position: "absolute", right: 16, bottom: 110, gap: 10 },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, overflow: "hidden", maxWidth: 640, marginHorizontal: "auto", backgroundColor: c.backgroundCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 12, elevation: 12 },

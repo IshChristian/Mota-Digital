@@ -10,9 +10,13 @@ import { authApi, getApiErrorMessage } from "@/services/api";
 import { getPendingGoogleSignup, setPendingGoogleSignup } from "@/services/googleSignupStore";
 import { RwandaPhoneInput } from "@/components/RwandaPhoneInput";
 import { normalizeRwandaPhone } from "@/utils/rwandaPhone";
+import { cleanIdNumber, isValidIdNumber } from "@/utils/nationalId";
 import { safeBack } from "@/utils/navigation";
 
-/** Last step of a Google sign-up: Google gave the name and a confirmed email, MOTA needs the phone. */
+/**
+ * Last step of a Google sign-up: Google gave the name and a confirmed email. MOTA still needs the
+ * phone number and, for passengers, the national ID number (no ID photos). Then they can book.
+ */
 export default function GoogleProfileScreen() {
   const pending = getPendingGoogleSignup();
   const t = useT();
@@ -23,6 +27,8 @@ export default function GoogleProfileScreen() {
   const [firstName, setFirstName] = useState(pending?.profile.firstName || "");
   const [lastName, setLastName] = useState(pending?.profile.lastName || "");
   const [phone, setPhone] = useState("");
+  const [idNumber, setIdNumber] = useState("");
+  const passenger = pending?.role !== "driver";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const s = styles(colors);
@@ -34,10 +40,11 @@ export default function GoogleProfileScreen() {
     const cleanPhone = normalizeRwandaPhone(phone);
     if (!firstName.trim() || !lastName.trim()) { setError(t("ux.name_required")); return; }
     if (!cleanPhone) { setError(t("auth.phone_invalid")); return; }
+    if (passenger && !isValidIdNumber(idNumber)) { setError(t("gs.id_invalid")); return; }
     setBusy(true);
     setError("");
     try {
-      const res = await authApi.google({ idToken: pending.idToken, role: pending.role, phone: cleanPhone, firstName: firstName.trim(), lastName: lastName.trim() });
+      const res = await authApi.google({ idToken: pending.idToken, role: pending.role, phone: cleanPhone, firstName: firstName.trim(), lastName: lastName.trim(), ...(passenger ? { nationalId: cleanIdNumber(idNumber) } : {}) });
       const data = res.data || {};
       if (data.token && data.user) {
         setPendingGoogleSignup(null);
@@ -60,7 +67,7 @@ export default function GoogleProfileScreen() {
         <Feather name="arrow-left" size={22} color={colors.textPrimary} />
       </TouchableOpacity>
       <Text accessibilityRole="header" style={s.title}>{t("ux.google_almost")}</Text>
-      <Text style={s.body}>{t("ux.google_phone_why")}</Text>
+      <Text style={s.body}>{passenger ? t("gs.google_complete_body") : t("ux.google_phone_why")}</Text>
       {pending.profile.email ? (
         <View style={s.emailRow}>
           <Feather name="check-circle" size={16} color={colors.success} />
@@ -76,6 +83,13 @@ export default function GoogleProfileScreen() {
       <TextInput style={s.input} value={lastName} onChangeText={setLastName} autoComplete="family-name" placeholderTextColor={colors.textTertiary} />
       <Text style={s.label}>{t("auth.phone_number")}</Text>
       <RwandaPhoneInput value={phone} onChangeText={setPhone} accessibilityLabel={t("auth.phone_number")} />
+      {passenger ? (
+        <>
+          <Text style={s.label}>{t("auth.national_id")}</Text>
+          <TextInput style={s.input} value={idNumber} onChangeText={setIdNumber} keyboardType="number-pad" maxLength={20} placeholder="1199880012345678" accessibilityLabel={t("auth.national_id")} placeholderTextColor={colors.textTertiary} />
+          <Text style={s.hint}>{t("gs.id_why")}</Text>
+        </>
+      ) : null}
 
       <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={[s.button, busy && { opacity: 0.7 }]}>
         {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>{t("ux.finish_signup")}</Text>}
@@ -96,4 +110,5 @@ const styles = (c: any) => StyleSheet.create({
   button: { backgroundColor: c.primary, borderRadius: 14, minHeight: 54, alignItems: "center", justifyContent: "center", marginTop: 20 },
   buttonText: { color: "#fff", fontSize: 16, fontFamily: "Inter_600SemiBold" },
   error: { color: c.error, fontFamily: "Inter_500Medium", marginTop: 8 },
+  hint: { fontSize: 12, fontFamily: "Inter_400Regular", color: c.textSecondary, lineHeight: 17 },
 });

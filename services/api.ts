@@ -78,7 +78,7 @@ export const authApi = {
   recoverRegistration: (data: { phone: string; password: string }) => api.post("/auth/recover-registration", data),
   login: (data: any) => api.post("/auth/login", data),
   /** Google sign-in: a known account signs in; a new person gets { needsProfile, profile } until a phone is sent. */
-  google: (data: { idToken: string; phone?: string; role?: "client" | "driver"; firstName?: string; lastName?: string; referralCode?: string }) =>
+  google: (data: { idToken: string; phone?: string; role?: "client" | "driver"; firstName?: string; lastName?: string; referralCode?: string; nationalId?: string }) =>
     api.post("/auth/google", data),
   verifyOtp: (data: any) => api.post("/auth/verify-otp", data),
   resendOtp: (data: any) => api.post("/auth/resend-otp", data),
@@ -225,7 +225,11 @@ export const ridesApi = {
     paymentMethod: PaymentMethod;
     scheduledDate?: string;
     scheduledTime?: string;
+    /** Book one driver the passenger chose by name, plate or phone. */
+    driverId?: string;
   }) => api.post("/rides/request", data),
+  /** Find a driver the passenger knows, by name, plate or full phone number. */
+  searchDrivers: (q: string) => api.get<{ data: DriverSearchResult[]; hint?: "too_short" | "full_phone" }>("/rides/drivers/search", { params: { q } }),
   estimateFare: (
     pickup: { latitude: number; longitude: number },
     destination: { latitude: number; longitude: number },
@@ -248,8 +252,12 @@ export const ridesApi = {
   getMyRides: (page = 1) => api.get(`/rides/my-rides?page=${page}`),
   getDriverRequests: () => api.get("/rides/driver/requests"),
   getRideStatus: (id: string) => api.get(`/rides/${id}/status`),
-  cancelRide: (id: string, reason?: string) =>
-    api.post(`/rides/${id}/cancel`, { reason }),
+  cancelRide: (id: string, reason?: string, code?: "passenger_no_show") =>
+    api.post(`/rides/${id}/cancel`, { reason, ...(code ? { code } : {}) }),
+  /** Driver: end a trip the passenger never confirmed (allowed after a short wait). */
+  finishTrip: (id: string) => api.post(`/rides/${id}/finish`),
+  /** Driver: the MoMo or wallet payment failed or never came, and the passenger paid cash. */
+  collectCash: (id: string) => api.post(`/rides/${id}/collect-cash`),
   rateRide: (id: string, data: { rating: number; comment?: string; tip?: number }) =>
     api.post(`/rides/${id}/rating`, data),
   raiseOffer: (id: string, amount: number) => api.post(`/rides/${id}/raise-offer`, { amount }),
@@ -432,6 +440,8 @@ export const usersApi = {
     emergencyContactPhone?: string;
     preferredPayment?: "CASH" | "MOMO" | "CARD";
     preferredLanguage?: "en" | "rw" | "fr" | "sw";
+    /** Passengers add their national ID number once (needed to book). */
+    nationalId?: string;
   }) => api.put("/users/me", data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post("/users/me/change-password", { currentPassword, newPassword }),
@@ -463,6 +473,22 @@ export const realtimeApi = {
     api.get("/realtime/nearby-drivers", { params: { lat, lng, radius, vehicleType } }),
   /** What a passenger sees on tapping a vehicle on the map: the vehicle and its rating, nothing about the driver. */
   getNearbyVehicle: (driverId: string) => api.get<{ data: NearbyVehicle }>(`/realtime/nearby-drivers/${encodeURIComponent(driverId)}/vehicle`),
+};
+
+export type DriverSearchResult = {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  vehicleType: "car" | "moto";
+  category: "private" | "public";
+  powertrain: "electric" | "diesel" | "petrol" | null;
+  vehicleName: string | null;
+  vehicleColor: string | null;
+  plate: string | null;
+  status: "available" | "busy" | "offline";
+  rating: number | null;
+  ratingCount: number;
+  trips: number;
 };
 
 export type NearbyVehicle = {

@@ -23,12 +23,18 @@ type Props = {
   onPickPickupOnMap: () => void;
   onDestination: (p: Place) => void;
   onTopUp: () => void;
+  /** No account yet: no saved places, no wallet; "Book a driver you know" asks to sign up. */
+  guest?: boolean;
   /** Short confirmation shown by the home screen (e.g. "Saved as Home"). */
   onNotice: (message: string) => void;
+  /** Book a driver the passenger knows, by name, plate or phone. */
+  onFindDriver?: () => void;
+  chosenDriverName?: string | null;
+  onClearDriver?: () => void;
 };
 
 /** "Where to?" first: destination search with saved + recent places, editable pickup. */
-export function WhereToPanel({ pickup, pickupIsGps, near, rideType, walletBalance, onRideType, onPickup, onPickPickupOnMap, onDestination, onTopUp, onNotice }: Props) {
+export function WhereToPanel({ guest = false, pickup, pickupIsGps, near, rideType, walletBalance, onRideType, onPickup, onPickPickupOnMap, onDestination, onTopUp, onNotice, onFindDriver, chosenDriverName, onClearDriver }: Props) {
   const { colors } = useTheme();
   const t = useT();
   const s = rideStyles(colors);
@@ -45,7 +51,7 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, walletBalanc
   const router = useRouter();
 
   const loadPlaces = () => placesApi.list().then((res) => { setSaved(res.data.data.saved); setRecent(res.data.data.recent); }).catch(() => {});
-  useEffect(() => { void loadPlaces(); }, []);
+  useEffect(() => { if (!guest) void loadPlaces(); }, [guest]);
 
   useEffect(() => {
     const q = query.trim();
@@ -114,7 +120,30 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, walletBalanc
         <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{t("trip.change_pickup")}</Text>
       </TouchableOpacity>
 
-      <View style={[s.row, { flexWrap: "wrap" }]}>
+      {/* Book a driver you know: right under the search, where it is easy to find. */}
+      {onFindDriver && rideType === "ride" ? (
+        chosenDriverName ? (
+          <View style={[s.card, s.row, { borderColor: colors.success, borderWidth: 1.5 }]}>
+            <View style={[s.iconBubble, { backgroundColor: `${colors.success}1A` }]}><Feather name="user-check" size={16} color={colors.success} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.body, { fontFamily: "Inter_700Bold" }]} numberOfLines={1}>{t("fd.booking", { name: chosenDriverName })}</Text>
+              <Text style={s.subtitle} numberOfLines={2}>{t("fd.booking_next")}</Text>
+            </View>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("fd.remove")} onPress={onClearDriver} hitSlop={8}><Feather name="x" size={18} color={colors.textSecondary} /></TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("fd.entry_title")}. ${t("fd.entry_body")}`} onPress={onFindDriver} style={[s.card, s.row]}>
+            <View style={s.iconBubble}><Feather name="user-check" size={16} color={colors.primary} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.body, { fontFamily: "Inter_700Bold" }]}>{t("fd.entry_title")}</Text>
+              <Text style={s.subtitle} numberOfLines={2}>{t("fd.entry_body")}</Text>
+            </View>
+            <Feather name="chevron-right" size={20} color={colors.textSecondary} />
+          </TouchableOpacity>
+        )
+      ) : null}
+
+      {guest ? null : <View style={[s.row, { flexWrap: "wrap" }]}>
         {(["Home", "Work"] as const).map((label) => {
           const place = shortcut(label);
           const key = label === "Home" ? "home" : "work";
@@ -128,7 +157,7 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, walletBalanc
         {saved.filter((p) => !["home", "work"].includes(p.label.toLowerCase())).map((p) => (
           <TouchableOpacity key={p._id} accessibilityRole="button" onPress={() => void choose(p)} style={s.chip}><Feather name="star" size={15} color={colors.primary} /><Text style={s.chipText}>{p.label}</Text></TouchableOpacity>
         ))}
-      </View>
+      </View>}
 
       {recent.length ? <Text style={s.label}>{t("trip.recent")}</Text> : null}
       {recent.slice(0, 3).map((place, i) => (
@@ -139,15 +168,15 @@ export function WhereToPanel({ pickup, pickupIsGps, near, rideType, walletBalanc
       ))}
       <Text style={s.subtitle}>{t("trip.tap_map_hint")}</Text>
 
-      {/* Wallet: always visible, with a nudge to add money for cash-free rides. */}
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("ux.wallet")} ${walletBalance == null ? "" : `${walletBalance.toLocaleString()} RWF`}`} onPress={onTopUp} style={[s.card, s.row]}>
+      {/* Wallet: always visible to signed-in passengers, with a nudge to add money for cash-free rides. */}
+      {guest ? null : <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("ux.wallet")} ${walletBalance == null ? "" : `${walletBalance.toLocaleString()} RWF`}`} onPress={onTopUp} style={[s.card, s.row]}>
         <View style={s.iconBubble}><Feather name="credit-card" size={16} color={colors.primary} /></View>
         <View style={{ flex: 1 }}>
           <Text style={s.body}>{t("ux.wallet")} · <Text style={{ fontFamily: "Inter_700Bold" }}>{walletBalance == null ? "—" : `${walletBalance.toLocaleString()} RWF`}</Text></Text>
           <Text style={s.subtitle} numberOfLines={2}>{walletBalance ? t("ux.wallet_ready") : t("ux.wallet_empty_hint")}</Text>
         </View>
         <Text style={{ color: colors.primary, fontFamily: "Inter_700Bold" }}>{t("ux.add_money")}</Text>
-      </TouchableOpacity>
+      </TouchableOpacity>}
 
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t("move.entry_title")} ${t("move.entry_body")}`} onPress={() => router.push("/move" as any)} style={[s.card, s.row, { padding: 10 }]}>
         <Image source={TRUCK_PHOTOS.small} style={{ width: 72, height: 48, borderRadius: 10 }} accessibilityIgnoresInvertColors />
